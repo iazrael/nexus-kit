@@ -1,4 +1,5 @@
 import { parseTaskConfig } from "../task/config.js";
+import { compileDisposablePattern } from "../worktree/worktree-lib.js";
 /**
  * nexus.config.json（宿主仓库根）的读取与校验：devflow 各命令（docs-audit、
  * check-changelog、deploy、worktree、release）共用这一份配置。外部文件先作 unknown 校验，字段非法即抛错
@@ -60,6 +61,19 @@ function relPathList(o, key, where, fallback) {
             throw new Error(`[nexus.config] ${where}.${key} 的 ${JSON.stringify(p)} 必须是仓库内相对路径（不以 / 开头、不含 ..）`);
         }
         return p.replace(/\/+$/, "");
+    });
+}
+/**
+ * worktree.disposable 的 .gitignore 风格规则：与 relPathList 的差别是尾斜杠有语义（只匹配目录及其
+ * 内容）所以不剥，通配符原样保留；语法合法性由 compileDisposablePattern 配置期验证，回收时直接用。
+ */
+function disposablePatterns(o, key, where, fallback) {
+    return strList(o, key, where, fallback).map((p) => {
+        if (p.split("/").includes("..")) {
+            throw new Error(`[nexus.config] ${where}.${key} 的 ${JSON.stringify(p)} 必须是仓库内路径规则（不含 ..）`);
+        }
+        compileDisposablePattern(p);
+        return p;
     });
 }
 /** 命令清单：每条是非空字符串数组（argv，不经 shell） */
@@ -145,7 +159,7 @@ export function parseNexusConfig(raw, repoRoot, env = {}) {
         portStep: posInt(wt, "portStep", "worktree", 10),
         share,
         isolatable,
-        disposable: relPathList(wt, "disposable", "worktree", []),
+        disposable: disposablePatterns(wt, "disposable", "worktree", []),
         postCreate: commandList(wt, "postCreate", "worktree", [["pnpm", "install", "--frozen-lockfile"]], true),
         // 合入可能改了锁文件（工作树里加了依赖）：先按锁文件装依赖，否则主仓库的验证找不到新依赖
         postMerge: commandList(wt, "postMerge", "worktree", [

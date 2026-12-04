@@ -31,7 +31,7 @@ export interface WorktreeConfig {
     share: string[];
     /** share 里允许隔离成本树副本的项（isolate 与建树 --isolate 的可选名字），缺省等于 share；只读原料不列进来 */
     isolatable: string[];
-    /** 回收时视为可再生的额外被忽略路径（相对仓库根，按路径段前缀） */
+    /** 回收时视为可再生的额外被忽略路径（.gitignore 风格规则，双星跨段、尾斜杠只认目录；不支持取反） */
     disposable: string[];
     /** 建树后在新工作树里依次执行的命令（argv 数组） */
     postCreate: string[][];

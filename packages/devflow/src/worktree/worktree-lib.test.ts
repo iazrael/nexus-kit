@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 import {
   branchOfWorktreeArg,
   classifyLeftovers,
+  compileDisposablePattern,
   dirOfSymlinksOnly,
   formatMergeConflictNotice,
   isInside,
   isLockStale,
-  matchesPathPrefix,
   parseLsofCwd,
   parseLsofListen,
   parseWorktreeList,
@@ -120,14 +120,97 @@ describe("isInside", () => {
   });
 });
 
-describe("matchesPathPrefix", () => {
-  it("按路径段匹配：目录前缀管住其下全部内容，不误伤同前缀兄弟", () => {
-    expect(matchesPathPrefix("research", "research")).toBe(true);
-    expect(matchesPathPrefix("research/", "research")).toBe(true);
-    expect(matchesPathPrefix("research/a.md", "research/")).toBe(true);
-    expect(matchesPathPrefix("research-old/", "research")).toBe(false);
-    expect(matchesPathPrefix(".build-number", ".build-number")).toBe(true);
-    expect(matchesPathPrefix(".build-number.lock", ".build-number")).toBe(false);
+describe("compileDisposablePattern", () => {
+  it("裸段名任意深度匹配文件与目录，尾 / 只匹配目录及其内容", () => {
+    const dir = compileDisposablePattern(".dart_tool/");
+    expect(dir.test("client/plugins/live_caption/.dart_tool/")).toBe(true);
+    expect(dir.test(".dart_tool/")).toBe(true);
+    expect(dir.test("client/plugins/live_caption/.dart_tool/kernel-cache")).toBe(true);
+    expect(dir.test(".dart_tool")).toBe(false); // 尾 / 不匹配同名文件
+    const bare = compileDisposablePattern("local.properties");
+    expect(bare.test("talkline/android/local.properties")).toBe(true);
+    expect(bare.test("local.properties")).toBe(true);
+    expect(bare.test("talkline/android/local.properties.bak")).toBe(false);
+  });
+
+  it("含 / 即锚定仓库根；前导双星加斜杠解除锚定；前导 / 显式锚定", () => {
+    const anchored = compileDisposablePattern("client/foo");
+    expect(anchored.test("client/foo")).toBe(true);
+    expect(anchored.test("client/foo/bar")).toBe(true);
+    expect(anchored.test("deep/client/foo")).toBe(false);
+    expect(compileDisposablePattern("**/build/").test("a/b/build/")).toBe(true);
+    expect(compileDisposablePattern("**/build/").test("build/")).toBe(true);
+    const slash = compileDisposablePattern("/temp/");
+    expect(slash.test("temp/")).toBe(true);
+    expect(slash.test("a/temp/")).toBe(false);
+    expect(compileDisposablePattern("/abs").test("abs")).toBe(true);
+    expect(compileDisposablePattern("/**/build/").test("x/build/")).toBe(true);
+  });
+
+  it("* 不跨段、? 单字符，与 gitignore 同义", () => {
+    const star = compileDisposablePattern("a/*/c");
+    expect(star.test("a/b/c")).toBe(true);
+    expect(star.test("a/b/d/c")).toBe(false);
+    expect(compileDisposablePattern("a?c/").test("abc/")).toBe(true);
+    expect(compileDisposablePattern("a?c/").test("a/c/")).toBe(false);
+  });
+
+  it("** 中段匹配零或多层目录，尾 /** 匹配目录下全部", () => {
+    const mid = compileDisposablePattern("talkline/**/local.properties");
+    expect(mid.test("talkline/local.properties")).toBe(true);
+    expect(mid.test("talkline/android/local.properties")).toBe(true);
+    expect(mid.test("talkline/android/x86/local.properties")).toBe(true);
+    const tail = compileDisposablePattern("temp/**");
+    expect(tail.test("temp/")).toBe(true);
+    expect(tail.test("temp/a/b.txt")).toBe(true);
+    expect(tail.test("temp")).toBe(false);
+  });
+
+  it("*// 的段数语义与 git 一致：*/.dart_tool/ 只差一层", () => {
+    const one = compileDisposablePattern("*/.dart_tool/");
+    expect(one.test("a/.dart_tool/")).toBe(true);
+    expect(one.test("a/b/.dart_tool/")).toBe(false);
+  });
+
+  it("字符组与转义按字面量生效，未闭合的 [ 按字面量", () => {
+    const cls = compileDisposablePattern("[abc]x/");
+    expect(cls.test("ax/")).toBe(true);
+    expect(cls.test("dx/")).toBe(false);
+    const neg = compileDisposablePattern("[!abc]x/");
+    expect(neg.test("dx/")).toBe(true);
+    expect(neg.test("ax/")).toBe(false);
+    const esc = compileDisposablePattern("a\\*b");
+    expect(esc.test("a*b")).toBe(true);
+    expect(esc.test("aXb")).toBe(false);
+    expect(compileDisposablePattern("a[b").test("a[b")).toBe(true);
+  });
+
+  it("非法规则报错：空串、取反、只有尾斜杠、全通配段、空路径段", () => {
+    expect(() => compileDisposablePattern("")).toThrow(/空字符串/);
+    expect(() => compileDisposablePattern("!temp/")).toThrow(/取反/);
+    expect(() => compileDisposablePattern("**/")).toThrow(/放行任意路径/);
+    expect(() => compileDisposablePattern("**")).toThrow(/放行任意路径/);
+    expect(() => compileDisposablePattern("**/**")).toThrow(/放行任意路径/);
+    expect(() => compileDisposablePattern("*")).toThrow(/放行任意路径/);
+    expect(() => compileDisposablePattern("a//b")).toThrow(/空路径段/);
+    expect(() => compileDisposablePattern("a/")).not.toThrow();
+  });
+
+  it("字符组拒斜杠与非法区间，错误带规则上下文", () => {
+    expect(() => compileDisposablePattern("[a/b]x/")).toThrow(/worktree\.disposable.*字符组/);
+    expect(() => compileDisposablePattern("[z-a]x/")).toThrow(/worktree\.disposable.*语法不合法/);
+  });
+
+  it("尾部空格按 git 规矩剥掉，转义的空格保留", () => {
+    expect(compileDisposablePattern("temp/ ").test("temp/")).toBe(true);
+    expect(compileDisposablePattern("temp ").test("temp")).toBe(true);
+    expect(compileDisposablePattern("temp\\ ").test("temp ")).toBe(true);
+  });
+
+  it("正则元字符按字面量匹配", () => {
+    const meta = compileDisposablePattern("foo(1)+/");
+    expect(meta.test("foo(1)+/")).toBe(true);
+    expect(meta.test("foo1/")).toBe(false);
   });
 });
 
@@ -168,6 +251,34 @@ describe("classifyLeftovers", () => {
     ]);
     expect(r.disposable).toEqual([".build-number", "public/sound/"]);
     expect(r.blocking).toEqual(["public/sound-extra/"]);
+  });
+
+  it("Dart/Flutter 工具缓存 .dart_tool 任意深度内置放行", () => {
+    const r = classifyLeftovers(
+      ["!! client/plugins/live_caption/.dart_tool/", "!! .dart_tool/", "!! talkline/android/local.properties"],
+      () => false,
+    );
+    expect(r.disposable).toEqual(["client/plugins/live_caption/.dart_tool/", ".dart_tool/"]);
+    expect(r.blocking).toEqual(["talkline/android/local.properties"]);
+  });
+
+  it("disposable 规则放行深层的 Flutter 构建产物，没登记的照样拦", () => {
+    const r = classifyLeftovers(
+      [
+        "!! client/plugins/live_caption/build/",
+        "!! talkline/android/local.properties",
+        "!! client/plugins/live_caption/.dart_tool/",
+        "!! 手写笔记.md",
+      ],
+      () => false,
+      ["**/build/", "talkline/**/local.properties"],
+    );
+    expect(r.disposable).toEqual([
+      "client/plugins/live_caption/build/",
+      "talkline/android/local.properties",
+      "client/plugins/live_caption/.dart_tool/",
+    ]);
+    expect(r.blocking).toEqual(["手写笔记.md"]);
   });
 
   it("被忽略但不可再生的文件要拦：临时目录、本地配置、深层同名手工目录", () => {

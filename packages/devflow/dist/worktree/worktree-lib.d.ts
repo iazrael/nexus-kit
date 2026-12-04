@@ -38,13 +38,22 @@ export declare function parseLsofListen(out: string): Map<number, number[]>;
 /** 解析 `lsof -a -d cwd -Fpn` → pid → 工作目录 */
 export declare function parseLsofCwd(out: string): Map<number, string>;
 export declare function isInside(path: string, root: string): boolean;
-/** 仓库相对路径 path 是否落在 prefix 之下（按路径段，prefix 尾斜杠可有可无） */
-export declare function matchesPathPrefix(path: string, prefix: string): boolean;
+/**
+ * worktree.disposable 的一条 .gitignore 风格规则 → 锚定正则。按 gitignore(5) 的常用子集：
+ * `*` 不跨段、`?` 单字符、`**` 跨段（前导与中段的「双星斜杠」= 零或多层目录，尾部的「斜杠双星」=
+ * 目录下全部）、`[abc]`/`[!abc]` 字符组、`\` 转义、尾 `/` 只匹配目录及其内容；模式含 `/`（前导
+ * 双星斜杠除外）锚定仓库根——开头显式写 `/` 也算——否则任意深度；尾部空格按 git 的规矩剥掉
+ * （转义的空格保留）。取反、
+ * 空路径段、全通配段、字符组含斜杠直接报错：这是删除放行清单，写错宁可配置失败，不能悄悄扩大
+ * 删除面。
+ */
+export declare function compileDisposablePattern(pattern: string): RegExp;
 /**
  * 把 `git status --porcelain --ignored` 的行分成「回收会丢、必须拦」和「可再生、直接删」。
- * 可删 = 内置产物白名单、宿主登记的可再生路径（extraDisposable，按路径段前缀），或路径本身是软链
- * （删链不删目标）。isDisposableSymlink 对文件行回答「路径本身是软链」，对 dir/ 行回答「目录里
- * 是否只有软链」——git 把全部内容被忽略的目录坍缩成一条 dir/ 行，只有整目录纯软链才可随树删。
+ * 可删 = 内置产物白名单、宿主登记的可再生规则（extraDisposable，.gitignore 风格，见
+ * compileDisposablePattern），或路径本身是软链（删链不删目标）。isDisposableSymlink 对文件行
+ * 回答「路径本身是软链」，对 dir/ 行回答「目录里是否只有软链」——git 把全部内容被忽略的目录
+ * 坍缩成一条 dir/ 行，只有整目录纯软链才可随树删。
  */
 export declare function classifyLeftovers(lines: readonly string[], isDisposableSymlink: (path: string) => boolean, extraDisposable?: readonly string[]): {
     blocking: string[];

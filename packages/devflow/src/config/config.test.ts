@@ -77,7 +77,7 @@ describe("parseNexusConfig", () => {
           portBase: 5000,
           portStep: 2,
           share: ["research/", ".build-number"],
-          disposable: ["public/sound"],
+          disposable: ["public/sound", "**/build/", "temp/"],
           postCreate: [],
           postMerge: [
             ["pnpm", "assets:refresh"],
@@ -94,7 +94,7 @@ describe("parseNexusConfig", () => {
       portStep: 2,
       share: ["research", ".build-number"],
       isolatable: ["research", ".build-number"],
-      disposable: ["public/sound"],
+      disposable: ["public/sound", "**/build/", "temp/"],
       postCreate: [],
       postMerge: [
         ["pnpm", "assets:refresh"],
@@ -134,6 +134,8 @@ describe("parseNexusConfig", () => {
     [{ worktree: { share: ["/abs"] } }, /worktree\.share/],
     [{ worktree: { share: ["../up"] } }, /worktree\.share/],
     [{ worktree: { disposable: ["a/../../b"] } }, /worktree\.disposable/],
+    [{ worktree: { disposable: ["!temp/"] } }, /worktree\.disposable/],
+    [{ worktree: { disposable: ["a//b"] } }, /worktree\.disposable/],
     [{ worktree: { postMerge: [[]] } }, /worktree\.postMerge/],
     [{ worktree: { postCreate: ["pnpm install"] } }, /worktree\.postCreate/],
     [{ worktree: { portBase: 70000 } }, /portBase/],

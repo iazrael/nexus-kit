@@ -4,6 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   lstatSync,
@@ -558,6 +559,26 @@ describe("worktree rm", () => {
     worktreeIsolate(h2.env(r2), ["research"], false);
     worktreeRemove(h2.env(), "side", { force: false });
     expect(existsSync(r2)).toBe(false);
+  });
+
+  it("Flutter 布局：.dart_tool 内置放行，深层 build 与 local.properties 经 disposable 规则放行，手写文件照拦", () => {
+    const h = harness({ disposable: ["**/build/", "talkline/**/local.properties"] });
+    const { root } = worktreeNew(h.env(), { branch: "side" });
+    // Flutter 项目的标准忽略项经 info/exclude 注入（worktree 共享主仓库的 gitdir）
+    appendFileSync(join(h.main, ".git/info/exclude"), ".dart_tool/\nbuild/\nlocal.properties\n");
+    mkdirSync(join(root, "client/plugins/live_caption/.dart_tool"), { recursive: true });
+    mkdirSync(join(root, "client/plugins/live_caption/build"), { recursive: true });
+    mkdirSync(join(root, "talkline/android"), { recursive: true });
+    // android 目录里有已跟踪文件，git 才不把整棵 talkline/ 坍缩成一条未跟踪行，ignored 项逐行可见
+    writeFileSync(join(root, "talkline/android/build.gradle"), "android {\n}\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "flutter layout");
+    writeFileSync(join(root, "talkline/android/local.properties"), "sdk.dir=/Android/sdk\nflutter.sdk=/Flutter\n");
+    writeFileSync(join(root, "talkline/android/手写笔记.md"), "留\n");
+    expect(() => worktreeRemove(h.env(), "side", { force: false })).toThrow(/手写笔记/);
+    expect(existsSync(root)).toBe(true);
+    worktreeRemove(h.env(), "side", { force: true });
+    expect(existsSync(root)).toBe(false);
   });
 
   it("拒绝清单里第一行是未暂存修改时路径完整（porcelain 行首空格不被吃掉）", () => {

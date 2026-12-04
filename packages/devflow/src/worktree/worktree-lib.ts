@@ -123,19 +123,118 @@ export function isInside(path: string, root: string): boolean {
   return path === root || path.startsWith(root + sep);
 }
 
-/** 仓库相对路径 path 是否落在 prefix 之下（按路径段，prefix 尾斜杠可有可无） */
-export function matchesPathPrefix(path: string, prefix: string): boolean {
-  const p = prefix.replace(/\/+$/, "");
-  return path === p || path.startsWith(`${p}/`);
+/**
+ * worktree.disposable 的一条 .gitignore 风格规则 → 锚定正则。按 gitignore(5) 的常用子集：
+ * `*` 不跨段、`?` 单字符、`**` 跨段（前导与中段的「双星斜杠」= 零或多层目录，尾部的「斜杠双星」=
+ * 目录下全部）、`[abc]`/`[!abc]` 字符组、`\` 转义、尾 `/` 只匹配目录及其内容；模式含 `/`（前导
+ * 双星斜杠除外）锚定仓库根——开头显式写 `/` 也算——否则任意深度；尾部空格按 git 的规矩剥掉
+ * （转义的空格保留）。取反、
+ * 空路径段、全通配段、字符组含斜杠直接报错：这是删除放行清单，写错宁可配置失败，不能悄悄扩大
+ * 删除面。
+ */
+export function compileDisposablePattern(pattern: string): RegExp {
+  const fail = (why: string): never => {
+    throw new Error(`[nexus.config] worktree.disposable 的规则 ${JSON.stringify(pattern)} ${why}`);
+  };
+  const trimmed = pattern.replace(/(?<!\\) +$/, "");
+  if (trimmed === "") fail("是空字符串");
+  if (trimmed.startsWith("!")) fail("以 ! 开头——不支持取反，删除放行清单里取反只会误删");
+  const dirOnly = trimmed.endsWith("/");
+  const body = dirOnly ? trimmed.slice(0, -1) : trimmed;
+  if (body === "") fail("只有尾斜杠，没有任何路径段");
+  // 前导 / 显式锚定仓库根（gitignore 惯例）；之后的裸段也只在根找
+  const explicitAnchor = body.startsWith("/");
+  let rest = explicitAnchor ? body.slice(1) : body;
+  let anchored: boolean;
+  if (!explicitAnchor && rest.startsWith("**/")) {
+    rest = rest.slice("**/".length);
+    anchored = false;
+  } else {
+    anchored = explicitAnchor || rest.includes("/");
+  }
+  if (rest === "" || rest.split("/").includes("")) fail("有空路径段（连续或收尾的 /）");
+  // 全通配段（**、*、**\/** 一类）= 放行任意路径，正是要堵的「悄悄扩大删除面」，直接拒绝
+  if (rest.split("/").every((seg) => /^[*?]+$/.test(seg))) fail("全部路径段都是通配符，会放行任意路径——写具体的目录或段名");
+  const source = `${anchored ? "" : "(?:.*/)?"}${globToSource(rest, fail)}${dirOnly ? "/.*" : "(?:/.*)?"}`;
+  try {
+    return new RegExp(`^${source}$`);
+  } catch (error) {
+    // 非法字符组等 JS 正则才报的错：换上统一前缀，指明是哪条规则
+    return fail(`语法不合法（${error instanceof Error ? error.message : String(error)}）`);
+  }
+}
+
+/** 模式主体 → 正则片段：通配符按 gitignore 语义翻译，其余字符按字面量转义 */
+function globToSource(glob: string, fail: (why: string) => never): string {
+  let out = "";
+  for (let i = 0; i < glob.length;) {
+    const ch = glob[i]!;
+    if (ch === "*") {
+      let j = i;
+      while (glob[j] === "*") j++;
+      const multi = j - i >= 2;
+      const atEdge = (i === 0 || glob[i - 1] === "/") && (j === glob.length || glob[j] === "/");
+      if (multi && atEdge) {
+        // 中段 a/**/b 匹配零或多层目录（git 规定含 a/b）；尾 /** 匹配目录下全部
+        out += j === glob.length ? ".*" : "(?:[^/]+/)*";
+        if (j < glob.length) j++;
+      } else {
+        // 其余连星按 git 规定视同普通 *（不跨段）
+        out += "[^/]*";
+      }
+      i = j;
+    } else if (ch === "?") {
+      out += "[^/]";
+      i++;
+    } else if (ch === "[") {
+      const cls = charClassSource(glob, i);
+      if (cls === null) {
+        out += "\\[";
+        i++;
+      } else {
+        if (cls.text.includes("/")) fail("字符组里不能有 /——字符组不该越过路径段边界（git 的路径匹配同样不允许）");
+        out += cls.source;
+        i = cls.next;
+      }
+    } else if (ch === "\\" && i + 1 < glob.length) {
+      // gitignore 转义：反斜杠让紧随字符失义，按字面量匹配
+      out += escapeLiteral(glob[i + 1]!);
+      i += 2;
+    } else {
+      out += escapeLiteral(ch);
+      i++;
+    }
+  }
+  return out;
+}
+
+/** [ 开头的字符组 → 正则片段；未闭合的 [ 按字面量（git 同款宽容）返回 null */
+function charClassSource(glob: string, start: number): { text: string; source: string; next: number } | null {
+  let i = start + 1;
+  if (glob[i] === "!" || glob[i] === "^") i++;
+  if (glob[i] === "]") i++; // 首位 ] 是成员不是结束
+  while (i < glob.length && glob[i] !== "]") i++;
+  if (i === glob.length) return null;
+  const text = glob.slice(start, i + 1);
+  let source = text;
+  if (source.startsWith("[!")) source = `[^${source.slice(2)}`;
+  return { text, source, next: i + 1 };
+}
+
+function escapeLiteral(ch: string): string {
+  // * 与 ? 走不到常规分支，但反斜杠转义（a\*b）会把它们送进来，也要按字面量
+  return /[$()+.[\]{}^|\\*?]/.test(ch) ? `\\${ch}` : ch;
 }
 
 /**
- * 回收后可以重新生成的被忽略路径：依赖、构建产物、缓存、系统垃圾、CodeGraph 索引。生成目录只认
- * 仓库根与 apps/、packages/ 下的包根，同名手工目录落在更深处时照样拦下。宿主的其余产物目录
+ * 回收后可以重新生成的被忽略路径：依赖、工具缓存、构建产物、系统垃圾、CodeGraph 索引。生成目录只认
+ * 仓库根与 apps/、packages/ 下的包根，同名手工目录落在更深处时照样拦下。宿主的其余产物路径
  * 经 worktree.disposable 配置追加。
  */
 const DISPOSABLE = [
   /(^|\/)node_modules\/$/,
+  // Dart/Flutter 工具缓存（pub 包与构建缓存），工具自动重建，性质同 node_modules，任意深度
+  /(^|\/)\.dart_tool\/$/,
   /^((apps|packages)\/[^/]+\/)?(dist|build|out|coverage|\.cache|\.tmp|\.vite|logs)\/$/,
   /\.(tsbuildinfo|log)$/,
   /(^|\/)\.DS_Store$/,
@@ -145,15 +244,17 @@ const DISPOSABLE = [
 
 /**
  * 把 `git status --porcelain --ignored` 的行分成「回收会丢、必须拦」和「可再生、直接删」。
- * 可删 = 内置产物白名单、宿主登记的可再生路径（extraDisposable，按路径段前缀），或路径本身是软链
- * （删链不删目标）。isDisposableSymlink 对文件行回答「路径本身是软链」，对 dir/ 行回答「目录里
- * 是否只有软链」——git 把全部内容被忽略的目录坍缩成一条 dir/ 行，只有整目录纯软链才可随树删。
+ * 可删 = 内置产物白名单、宿主登记的可再生规则（extraDisposable，.gitignore 风格，见
+ * compileDisposablePattern），或路径本身是软链（删链不删目标）。isDisposableSymlink 对文件行
+ * 回答「路径本身是软链」，对 dir/ 行回答「目录里是否只有软链」——git 把全部内容被忽略的目录
+ * 坍缩成一条 dir/ 行，只有整目录纯软链才可随树删。
  */
 export function classifyLeftovers(
   lines: readonly string[],
   isDisposableSymlink: (path: string) => boolean,
   extraDisposable: readonly string[] = [],
 ): { blocking: string[]; disposable: string[] } {
+  const extra = extraDisposable.map(compileDisposablePattern);
   const blocking: string[] = [];
   const disposable: string[] = [];
   for (const line of lines) {
@@ -164,10 +265,7 @@ export function classifyLeftovers(
       blocking.push(path);
       continue;
     }
-    const regenerable =
-      DISPOSABLE.some((re) => re.test(path)) ||
-      extraDisposable.some((prefix) => matchesPathPrefix(path, prefix)) ||
-      isDisposableSymlink(path);
+    const regenerable = DISPOSABLE.some((re) => re.test(path)) || extra.some((re) => re.test(path)) || isDisposableSymlink(path);
     (regenerable ? disposable : blocking).push(path);
   }
   return { blocking, disposable };
