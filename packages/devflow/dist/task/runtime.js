@@ -432,7 +432,7 @@ export function shortStatus(result) {
                                 : v.passed
                                     ? "通过"
                                     : "失败";
-        return `${clean(t.id)}\t${clean(t.status)}${t.treeExists ? "" : "（调用树记录，树缺失）"}\t${clean(t.run?.state ?? "未派发")}${t.run?.executionState === "waiting_approval" ? `（等待审批；CloudCLI 会话 ${clean(t.run.conversationId)}）` : ""}${t.run?.mainWarning ? "（主仓新提交）" : ""}${t.run?.endReason ? `（${clean(t.run.endReason)}）` : ""}\t${t.head?.slice(0, 8) ?? "-"}\t验证=${label}\t验收=${!t.acceptance ? "-" : t.acceptance.error ? "材料错误" : t.acceptance.matchesHead ? "通过" : t.acceptance.integrated ? "已集成（历史）" : "通过（历史，当前无法对账）"}`;
+        return `${clean(t.id)}\t${clean(t.status)}${t.treeExists ? "" : "（调用树记录，树缺失）"}\t${clean(t.run?.state ?? "未派发")}${t.run?.mainWarning ? "（主仓新提交）" : ""}${t.run?.endReason ? `（${clean(t.run.endReason)}）` : ""}\t${t.head?.slice(0, 8) ?? "-"}\t验证=${label}\t验收=${!t.acceptance ? "-" : t.acceptance.error ? "材料错误" : t.acceptance.matchesHead ? "通过" : t.acceptance.integrated ? "已集成（历史）" : "通过（历史，当前无法对账）"}`;
     })
         .join("\n");
 }
@@ -712,13 +712,7 @@ export async function supervise(ctx, id, directory) {
     const pollSession = () => {
         let id;
         try {
-            const progress = executorLaunch ? executor?.progress?.(executorLaunch) : null;
-            id = progress?.conversationId ?? readSession();
-            if (progress && (info.executionState !== progress.state || info.executionRunId !== progress.runId)) {
-                info.executionState = progress.state;
-                info.executionRunId = progress.runId;
-                save();
-            }
+            id = readSession();
         }
         catch (e) {
             if (!info.conversationId && e instanceof Error && "identifiedConversationId" in e && typeof e.identifiedConversationId === "string") {
@@ -742,8 +736,6 @@ export async function supervise(ctx, id, directory) {
         termination = (async () => {
             if (child?.pid)
                 await stopGroup(child.pid);
-            if (executor?.stop && executorLaunch)
-                await executor.stop(executorLaunch);
         })().catch((error) => {
             cleanupError = error;
         });
@@ -859,7 +851,7 @@ export async function supervise(ctx, id, directory) {
         clearInterval(progress);
         clearTimeout(hard);
         clearInterval(sessionTimer);
-        if (groupAlive(child?.pid) || (executor?.stop && executorLaunch))
+        if (groupAlive(child?.pid))
             terminate();
         await termination;
         if (cleanupError) {
@@ -884,7 +876,7 @@ export async function supervise(ctx, id, directory) {
         if (err !== undefined)
             closeSync(err);
         try {
-            check(!cleanupError, "执行器未确认停止，主仓审计保持未完成");
+            check(!cleanupError, "执行器进程组未确认停止，主仓审计保持未完成");
             const auditFile = readPointer(join(runDir, "main-audit.json")).file;
             check(dirname(auditFile) === join(control(ctx, id), "main-audit"), "主仓审计路径不匹配");
             try {

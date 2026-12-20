@@ -3,9 +3,7 @@ import { check, text } from "./validation.ts";
 import { agyExecutor } from "./executor-agy.ts";
 import { opencodeExecutor } from "./executor-opencode.ts";
 
-import { cloudcliExecutor } from "./executor-cloudcli.ts";
-
-const registry: Record<string, Executor> = { agy: agyExecutor, opencode: opencodeExecutor, cloudcli: cloudcliExecutor };
+const registry: Record<string, Executor> = { agy: agyExecutor, opencode: opencodeExecutor };
 
 export function executorByName(name: string): Executor {
   const clean = text(name, "执行器名");

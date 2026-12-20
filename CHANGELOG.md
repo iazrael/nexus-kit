@@ -3,6 +3,10 @@
 源码改动必须附条目（precommit 门禁）。发布时整合 Unreleased 落款为 `## [版本号] - 日期`。
 破坏接入方的改动记「破坏性：」开头并写迁移方法；不影响接入方的记「内部：」开头。
 
+## [Unreleased]
+
+- 破坏性：删除 task 的 `cloudcli` 执行器，task 只保留 `agy`、`opencode` 两个直连执行器。CloudCLI 的 `/mcp/execution` 已删除全部 `execution_*` 工具，该执行器派发即失败；CloudCLI 自带多 Agent 编排，task 不再代为派发。迁移：宿主配置把 `executor: "cloudcli"` 改回 `agy`/`opencode` 并补全对应配置段；冻结了 `cloudcli` 执行器的旧任务快照读取会报「未知执行器」，归档旧快照后在主仓用 `dispatch --model <模型>` 重派。运行记录的 `executionState`、`executionRunId` 字段随执行器移除，旧记录兼容读取，残留字段被忽略。
+
 ## [0.15.0] - 2026-12-04
 
 - 变更：`worktree.disposable` 从「仓库根路径段前缀」升级为 .gitignore 风格规则——支持 `*` `?` `**` 通配与字符组，尾斜杠只认目录及其内容；含 `/` 或以 `/` 开头锚定仓库根，裸段名任意深度（旧口径裸段名只认仓库根，需旧范围的写 `/temp/` 这样的锚定形式；不支持取反与全通配规则，配置期即拒绝）。回收工作树时深层工具产物一条规则放行（如 `**/build/`、`talkline/**/local.properties`），不再逐路径登记；内置可再生白名单补 `.dart_tool/`（Dart/Flutter 工具缓存，任意深度）。
