@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-24
+
+- 新增：根 `package.json` 暴露 `bin.nexus-devflow`（指向 `packages/devflow/dist/cli.js`），并放宽根 `engines.node` 为 `>=20`，方便使用 npm（不支持 `&path:` 子目录协议）的宿主通过 `github:iazrael/nexus-kit#v<版本>` 锁定 `nexus-devflow` 版本。
+
 ## [0.16.0] - 2026-12-24
 
 - 修复：`worktree rm` 查询 PM2 应用前先检查 `$PM2_HOME`（缺省 `$HOME/.pm2`）下是否存在 `rpc.sock`，无 daemon 时直接返回空列表、不再调用 `pm2 jlist`（避免在隔离 `HOME` 的任务环境里反向拉起脱离进程组的空 PM2 daemon，cloudcli 经 airlock-mcp 回收工作树复现）。坑账新增一条。
