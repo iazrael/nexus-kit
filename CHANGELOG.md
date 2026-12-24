@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-24
+
 - 修复：`worktree rm` 查询 PM2 应用前先检查 `$PM2_HOME`（缺省 `$HOME/.pm2`）下是否存在 `rpc.sock`，无 daemon 时直接返回空列表、不再调用 `pm2 jlist`（避免在隔离 `HOME` 的任务环境里反向拉起脱离进程组的空 PM2 daemon，cloudcli 经 airlock-mcp 回收工作树复现）。坑账新增一条。
 - 破坏性：删除 task 的 `cloudcli` 执行器，task 只保留 `agy`、`opencode` 两个直连执行器。CloudCLI 的 `/mcp/execution` 已删除全部 `execution_*` 工具，该执行器派发即失败；CloudCLI 自带多 Agent 编排，task 不再代为派发。迁移：宿主配置把 `executor: "cloudcli"` 改回 `agy`/`opencode` 并补全对应配置段；冻结了 `cloudcli` 执行器的旧任务快照读取会报「未知执行器」，归档旧快照后在主仓用 `dispatch --model <模型>` 重派。运行记录的 `executionState`、`executionRunId` 字段随执行器移除，旧记录兼容读取，残留字段被忽略。
 
