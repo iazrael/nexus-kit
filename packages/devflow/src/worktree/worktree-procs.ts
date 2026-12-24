@@ -3,6 +3,9 @@
  * 只支持 macOS / Linux（依赖 lsof、ps）；没装 pm2 视为没有 pm2 应用。
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ProcessProbe } from "./worktree.ts";
 import { isInside, parseLsofCwd, parseLsofListen } from "./worktree-lib.ts";
 
@@ -21,6 +24,12 @@ function lsof(argv: readonly string[]): string {
     }
     throw error;
   }
+}
+
+/** PM2 daemon 是否已在跑：只认 rpc.sock，不调 pm2 命令（避免只读查询反向拉起空 daemon）。 */
+export function hasPm2Daemon(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): boolean {
+  const pm2Home = env.PM2_HOME?.trim() || join(home, ".pm2");
+  return existsSync(join(pm2Home, "rpc.sock"));
 }
 
 /** 进程是否还在：只有 ESRCH 算不在（EPERM = 在，只是无权发信号） */
@@ -104,6 +113,7 @@ export function systemProcessProbe(): ProcessProbe {
       if (pidAlive(pid)) signal("SIGKILL");
     },
     pm2AppsIn: (root) => {
+      if (!hasPm2Daemon()) return [];
       let raw: string;
       try {
         raw = execFileSync("pm2", ["jlist"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });

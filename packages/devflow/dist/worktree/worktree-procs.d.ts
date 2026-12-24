@@ -1,4 +1,6 @@
 import type { ProcessProbe } from "./worktree.ts";
+/** PM2 daemon 是否已在跑：只认 rpc.sock，不调 pm2 命令（避免只读查询反向拉起空 daemon）。 */
+export declare function hasPm2Daemon(env?: NodeJS.ProcessEnv, home?: string): boolean;
 /** 进程是否还在：只有 ESRCH 算不在（EPERM = 在，只是无权发信号） */
 export declare function pidAlive(pid: number): boolean;
 /** 同步睡眠（锁轮询、等进程退出用） */

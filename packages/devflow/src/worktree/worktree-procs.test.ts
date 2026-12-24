@@ -5,11 +5,11 @@
  * kill(pid, 0) 会一直判活。
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parsePm2List, pidAlive, systemProcessProbe } from "./worktree-procs.ts";
+import { hasPm2Daemon, parsePm2List, pidAlive, systemProcessProbe } from "./worktree-procs.ts";
 
 const temps: string[] = [];
 afterEach(() => {
@@ -47,6 +47,36 @@ describe("parsePm2List", () => {
     expect(parsePm2List("garbage")).toBeNull();
     expect(parsePm2List("[PM2] 只有横幅")).toBeNull();
     expect(parsePm2List('{"a":1}')).toBeNull();
+  });
+});
+
+describe("hasPm2Daemon", () => {
+  it("无 rpc.sock 返回 false；有 rpc.sock 返回 true；优先读 PM2_HOME", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nexus-pm2-"));
+    temps.push(dir);
+    expect(hasPm2Daemon({}, dir)).toBe(false);
+    expect(hasPm2Daemon({ PM2_HOME: dir }, "/nonexistent")).toBe(false);
+    writeFileSync(join(dir, "rpc.sock"), "");
+    expect(hasPm2Daemon({ PM2_HOME: dir }, "/nonexistent")).toBe(true);
+    expect(hasPm2Daemon({}, dir)).toBe(false);
+  });
+
+  it("空 HOME 且无 PM2_HOME 时 pm2AppsIn 直接返回空数组，不创建 .pm2", () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), "nexus-empty-home-"));
+    temps.push(fakeHome);
+    const oldHome = process.env.HOME;
+    const oldPm2Home = process.env.PM2_HOME;
+    try {
+      process.env.HOME = fakeHome;
+      delete process.env.PM2_HOME;
+      expect(systemProcessProbe().pm2AppsIn(fakeHome)).toEqual([]);
+      expect(hasPm2Daemon()).toBe(false);
+    } finally {
+      if (oldHome === undefined) delete process.env.HOME;
+      else process.env.HOME = oldHome;
+      if (oldPm2Home === undefined) delete process.env.PM2_HOME;
+      else process.env.PM2_HOME = oldPm2Home;
+    }
   });
 });
 
