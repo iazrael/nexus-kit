@@ -325,8 +325,8 @@ function createWorktree(
     });
     env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），预览端口 ${port}`);
     linkShares(env, layout, root, isolate);
-    warnMissingHooks(env, root);
     for (const [cmd, ...args] of env.config.postCreate) env.run(cmd!, args, root);
+    warnMissingHooks(env, root);
     buildCodeGraph(env, layout, root);
     return { root, port };
   } catch (error) {
@@ -368,8 +368,8 @@ function linkShares(env: WorktreeEnv, layout: Layout, root: string, isolate: Rea
 }
 
 /**
- * core.hooksPath 是相对路径时，git 在每个工作树里按该树的根目录找钩子：钩子目录没入库，新树里就没有
- * CHANGELOG 门禁和发版锁，而且不报任何错。这里只警告不阻断（入库是宿主仓库的事）。
+ * core.hooksPath 是相对路径时，git 在每个工作树里按该树的根目录找钩子：钩子目录没入库且 postCreate 也未生成时，
+ * 新树里就没有提交门禁和发版锁，而且不报任何错。这里在 postCreate 之后检查，只警告不阻断。
  */
 function warnMissingHooks(env: WorktreeEnv, root: string): void {
   let hooksPath: string;

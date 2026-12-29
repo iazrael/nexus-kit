@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-29
+
+- 修复：`worktree new` 将 `warnMissingHooks` 移至 `postCreate` 之后执行——使用 husky（由 `postCreate` 的 `husky` 或 `npm ci` 生成 `.husky/_/`）的仓库不再在建树时误报钩子缺失，未生成或未入库的相对 `core.hooksPath` 仍照常报警。坑账新增一条。
+
 ## [0.16.1] - 2026-12-24
 
 - 新增：根 `package.json` 暴露 `bin.nexus-devflow`（指向 `packages/devflow/dist/cli.js`），并放宽根 `engines.node` 为 `>=20`，方便使用 npm（不支持 `&path:` 子目录协议）的宿主通过 `github:iazrael/nexus-kit#v<版本>` 锁定 `nexus-devflow` 版本。

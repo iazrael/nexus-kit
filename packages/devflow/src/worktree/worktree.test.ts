@@ -310,6 +310,27 @@ describe("worktree new", () => {
     expect(h.logs.join("\n")).not.toMatch(/工作树里没有/);
   });
 
+  it("相对 core.hooksPath 由 postCreate 生成（如 husky 的 .husky/_）：建树完成时不误报，未生成仍报警", () => {
+    const h = harness({ postCreate: [["husky"]] });
+    git(h.main, "config", "core.hooksPath", ".husky/_");
+    const envWithHusky: WorktreeEnv = {
+      ...h.env(),
+      run: (cmd, args, at) => {
+        if (cmd === "husky") {
+          mkdirSync(join(at, ".husky/_"), { recursive: true });
+          writeFileSync(join(at, ".husky/_/pre-commit"), "#!/bin/sh\n");
+        }
+        h.runs.push({ line: [cmd, ...args].join(" "), cwd: at });
+      },
+    };
+    worktreeNew(envWithHusky, { branch: "husky-ok" });
+    expect(h.logs.join("\n")).not.toMatch(/工作树里没有/);
+
+    h.logs.length = 0;
+    worktreeNew(h.env(), { branch: "husky-missing" });
+    expect(h.logs.join("\n")).toMatch(/工作树里没有 \.husky\/_/);
+  });
+
   it("主仓库建过 CodeGraph 索引时在新树里重建；失败不阻断", () => {
     const h = harness({}, (line) => line.startsWith("codegraph"));
     mkdirSync(join(h.main, ".codegraph"));
