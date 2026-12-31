@@ -5,5 +5,7 @@ export * from "./changelog/check-changelog.ts";
 export * from "./hooks/hooks.ts";
 export * from "./worktree/worktree-lib.ts";
 export * from "./worktree/worktree.ts";
+export * from "./worktree/worktree-guard.ts";
+export * from "./worktree/worktree-deps.ts";
 export * from "./worktree/worktree-procs.ts";
 export * from "./release/release.ts";

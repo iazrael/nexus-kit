@@ -5,5 +5,7 @@ export * from "./changelog/check-changelog.js";
 export * from "./hooks/hooks.js";
 export * from "./worktree/worktree-lib.js";
 export * from "./worktree/worktree.js";
+export * from "./worktree/worktree-guard.js";
+export * from "./worktree/worktree-deps.js";
 export * from "./worktree/worktree-procs.js";
 export * from "./release/release.js";

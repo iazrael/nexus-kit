@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_PRIVATE_REQUIRED, DEFAULT_RELEASE_STEPS, loadNexusConfig, loadNexusConfigAt, parseNexusConfig } from "./config.ts";
+import {
+  DEFAULT_PRIVATE_REQUIRED,
+  DEFAULT_RELEASE_STEPS,
+  loadNexusConfig,
+  loadNexusConfigAt,
+  loadWorktreeConfig,
+  parseNexusConfig,
+} from "./config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -48,12 +55,17 @@ describe("parseNexusConfig", () => {
     });
   });
 
-  it("工作树段缺省值：主干随部署分支、端口 4173 起步、共享应用根构建计数器、建树装依赖、合入后构建", () => {
+  it("工作树段缺省值：主干随部署分支、端口 4173 起步、默认主仓保护与 slug 命名、共享应用根构建计数器、建树装依赖、合入后构建", () => {
     expect(parseNexusConfig({ appRoot: "apps/web", deploy: { ...DEPLOY, branch: "trunk" } }, "/repo").worktree).toEqual({
       dir: ".worktrees",
       base: "trunk",
       portBase: 4173,
       portStep: 10,
+      protectMain: true,
+      dirNaming: "slug",
+      ports: null,
+      envFile: null,
+      devHint: null,
       share: ["apps/web/.build-number"],
       isolatable: ["apps/web/.build-number"],
       disposable: [],
@@ -66,6 +78,11 @@ describe("parseNexusConfig", () => {
     });
     expect(parseNexusConfig({}, "/repo").worktree).toMatchObject({ dir: ".worktrees", base: "main", share: [".build-number"] });
     expect(parseNexusConfig({ worktree: { dir: null } }, "/repo").worktree.dir).toBeNull();
+    expect(parseNexusConfig({ worktree: { ports: { SERVER_PORT: 0, VITE_PORT: 1 } } }, "/repo").worktree).toMatchObject({
+      ports: { SERVER_PORT: 0, VITE_PORT: 1 },
+      envFile: ".env.worktree",
+    });
+    expect(parseNexusConfig({ worktree: { ports: { PORT: 0 }, envFile: null } }, "/repo").worktree.envFile).toBeNull();
   });
 
   it("工作树段显式值原样采纳，路径尾斜杠规整", () => {
@@ -76,6 +93,11 @@ describe("parseNexusConfig", () => {
           base: "dev",
           portBase: 5000,
           portStep: 2,
+          protectMain: false,
+          dirNaming: "basename",
+          ports: { SERVER_PORT: 0, VITE_PORT: 1 },
+          envFile: ".env.local",
+          devHint: "npm run dev",
           share: ["research/", ".build-number"],
           disposable: ["public/sound", "**/build/", "temp/"],
           postCreate: [],
@@ -92,6 +114,11 @@ describe("parseNexusConfig", () => {
       base: "dev",
       portBase: 5000,
       portStep: 2,
+      protectMain: false,
+      dirNaming: "basename",
+      ports: { SERVER_PORT: 0, VITE_PORT: 1 },
+      envFile: ".env.local",
+      devHint: "npm run dev",
       share: ["research", ".build-number"],
       isolatable: ["research", ".build-number"],
       disposable: ["public/sound", "**/build/", "temp/"],
@@ -140,6 +167,17 @@ describe("parseNexusConfig", () => {
     [{ worktree: { postCreate: ["pnpm install"] } }, /worktree\.postCreate/],
     [{ worktree: { portBase: 70000 } }, /portBase/],
     [{ worktree: { base: "-x" } }, /worktree\.base/],
+    [{ worktree: { protectMain: "yes" } }, /protectMain/],
+    [{ worktree: { dirNaming: "flat" } }, /dirNaming/],
+    [{ worktree: { ports: [] } }, /worktree\.ports/],
+    [{ worktree: { ports: {} } }, /worktree\.ports/],
+    [{ worktree: { ports: { "1BAD": 0 } } }, /环境变量名/],
+    [{ worktree: { ports: { PORT: -1 } } }, /整数/],
+    [{ worktree: { ports: { A: 1, B: 1 } } }, /重复端口偏移/],
+    [{ worktree: { envFile: "/abs.env" } }, /worktree\.envFile/],
+    [{ worktree: { envFile: "../up.env" } }, /worktree\.envFile/],
+    [{ worktree: { envFile: "dir/" } }, /worktree\.envFile/],
+    [{ worktree: { devHint: "" } }, /worktree\.devHint/],
     [{ release: [] }, /release 必须是对象/],
     [{ release: { steps: [] } }, /release\.steps/],
     [{ release: { push: "yes" } }, /release\.push/],
@@ -176,6 +214,21 @@ describe("loadNexusConfig", () => {
     expect(() => loadNexusConfig("/", {})).toThrow(/找不到/);
     writeFileSync(join(root, "nexus.config.json"), "{bad");
     expect(() => loadNexusConfig(root, {})).toThrow(/不是合法 JSON/);
+  });
+});
+
+describe("loadWorktreeConfig", () => {
+  it("只解析 worktree 段，不因 deploy/task 无关错误配置失败", () => {
+    const root = mkdtempSync(join(tmpdir(), "nexus-wt-cfg-"));
+    dirs.push(root);
+    writeFileSync(
+      join(root, "nexus.config.json"),
+      JSON.stringify({ deploy: { branch: "trunk", target: "bad target" }, task: "invalid", worktree: { protectMain: false } }),
+    );
+    const cfg = loadWorktreeConfig(root);
+    expect(cfg.repoRoot).toBe(root);
+    expect(cfg.worktree.base).toBe("trunk");
+    expect(cfg.worktree.protectMain).toBe(false);
   });
 });
 

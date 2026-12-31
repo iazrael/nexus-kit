@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+- 破坏性：`worktree new` 默认目录命名改为 `slug`（将分支名中的 `/` 转为 `-`，如 `feat/auth` → `.worktrees/feat-auth`），避免 `feat/auth` 与 `fix/auth` 撞名；任务树内部保持末段命名不受影响，`worktree rm` 同步支持传完整分支名。迁移：需要沿用旧目录命名习惯的宿主在 `nexus.config.json` 配置 `"worktree": { "dirNaming": "basename" }`。
+- 破坏性：`worktree.protectMain` 默认开启（`true`），新版 `.githooks/pre-commit` 与 AI 引擎 `PreToolUse` 钩子默认拦截主工作树及主干分支的直接改文件与直提（自动放行新仓首次无 HEAD 提交、`MERGE_HEAD`、`ALLOW_MAIN_COMMIT=1`、`nexus-devflow worktree main-edit on` 与有效发版锁令牌）。迁移：存量宿主需按需合并 `.githooks/pre-commit` 或在 `nexus.config.json` 设 `"worktree": { "protectMain": false }` 关闭。
+- 新增：主工作树保护守卫子命令 `nexus-devflow worktree guard-commit`、`guard-write`、`guard-session` 与 `main-edit on|off|status`；`install-hooks --agents` 与 `init-app` 同时生成 Antigravity（`.agents/hooks.json`）与 Claude Code（`.claude/settings.json`）钩子配置。
+- 新增：`worktree.ports` 多端口偏移声明、`worktree.envFile`（配了 `ports` 时默认 `.env.worktree`，自动加入已忽略回收白名单，未被 `.gitignore` 忽略时预警）与 `worktree.devHint` 启动提示；端口分配与 `worktree ls` 同步检查并展示全部伴生端口。
+- 新增：`worktree merge` 合入前检查目标工作树是否存在未提交改动，默认拒绝并列出脏文件（加 `--allow-dirty-worktree` 放行）。
+- 新增：`nexus-devflow worktree sync-deps post-create|post-merge [--pm npm|pnpm] [--dir <子目录>]`，内置 lockfile SHA-256 + Node ABI/OS/Arch 指纹校验与 macOS APFS `cp -Rc` 秒级依赖克隆回落逻辑。
+
 ## [0.16.2] - 2026-12-29
 
 - 修复：`worktree new` 将 `warnMissingHooks` 移至 `postCreate` 之后执行——使用 husky（由 `postCreate` 的 `husky` 或 `npm ci` 生成 `.husky/_/`）的仓库不再在建树时误报钩子缺失，未生成或未入库的相对 `core.hooksPath` 仍照常报警。坑账新增一条。

@@ -46,11 +46,16 @@ describe("nexus-devflow --help 与参数校验", () => {
     expect(r.stdout).toContain("用法");
   });
 
-  it("install-hooks --help 打印用法，不写钩子", () => {
+  it("install-hooks --help 打印用法，不写钩子；非法参数退出 2", () => {
     const r = run(["install-hooks", "--help"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("用法");
+    expect(r.stdout).toContain("--agents");
     expect(existsSync(join(emptyDir, ".githooks"))).toBe(false);
+    const bad = run(["install-hooks", "--oops"]);
+    expect(bad.status).toBe(2);
+    const pos = run(["install-hooks", "extra"]);
+    expect(pos.status).toBe(2);
   });
 
   it("release --help 打印用法", () => {
@@ -79,10 +84,14 @@ describe("nexus-devflow --help 与参数校验", () => {
     expect(r.stderr).toContain("用法");
   });
 
-  it("worktree --help 保留原有用法", () => {
+  it("worktree --help 包含新增子命令", () => {
     const r = run(["worktree", "--help"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("new");
+    expect(r.stdout).toContain("guard-commit");
+    expect(r.stdout).toContain("guard-write");
+    expect(r.stdout).toContain("main-edit");
+    expect(r.stdout).toContain("sync-deps");
   });
 
   it("task --help 保留原有用法", () => {

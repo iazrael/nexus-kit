@@ -1,25 +1,34 @@
 /**
- * git hooks 安装：把宿主仓库的 core.hooksPath 指到 .githooks/（工作树共享同一配置），写入
- * pre-commit（调 nexus-devflow check-changelog）与 reference-transaction（发版锁硬闸）。
+ * git hooks 与 AI 引擎钩子安装：
+ * - installHooks：把宿主仓库的 core.hooksPath 指到 .githooks/（工作树共享同一配置），写入
+ *   pre-commit（主仓直提守卫 + check-changelog）与 reference-transaction（发版锁硬闸）。
+ * - installAgentHooks：写入 Antigravity（.agents/hooks.json）与 Claude Code（.claude/settings.json）
+ *   工作树保护与建/收钩子。
  * 已存在的同名钩子不覆盖（宿主可能加了自己的检查）。
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RELEASE_LOCK, TOKEN_ENV } from "../release/release.ts";
 
 export const HOOKS_DIR = ".githooks";
+export const AGENTS_HOOKS_PATH = ".agents/hooks.json";
+export const CLAUDE_SETTINGS_PATH = ".claude/settings.json";
 
 /**
  * 先用项目依赖里钉住的版本（模板生成的项目），没有再用 PATH 上的全局命令（走 PATH 的存量项目）。
  * git 在工作树根目录执行 pre-commit，所以相对路径 node_modules/.bin 指的是本树的依赖。
  */
 export const PRE_COMMIT = `#!/bin/sh
-# CHANGELOG precommit 门禁（@nexus-kit/devflow）。纯重构/文档/测试可 git commit --no-verify 跳过。
+# 主仓保护 + CHANGELOG precommit 门禁（@nexus-kit/devflow）。纯重构/文档/测试可 git commit --no-verify 跳过。
 # 先用项目依赖里的 nexus-devflow，没有再用 PATH 上的全局命令。
-if [ -x node_modules/.bin/nexus-devflow ]; then exec node_modules/.bin/nexus-devflow check-changelog; fi
-if command -v nexus-devflow >/dev/null 2>&1; then exec nexus-devflow check-changelog; fi
-echo "[pre-commit] 找不到 nexus-devflow：项目依赖里没有，PATH 上也没有。在 nexus-kit 执行 pnpm install-cli 安装全局命令" >&2
-exit 1
+run_devflow() {
+  if [ -x node_modules/.bin/nexus-devflow ]; then node_modules/.bin/nexus-devflow "$@"; return $?; fi
+  if command -v nexus-devflow >/dev/null 2>&1; then nexus-devflow "$@"; return $?; fi
+  echo "[pre-commit] 找不到 nexus-devflow：项目依赖里没有，PATH 上也没有。在 nexus-kit 执行 pnpm install-cli 安装全局命令" >&2
+  return 1
+}
+run_devflow worktree guard-commit || exit $?
+run_devflow check-changelog
 `;
 
 /**
@@ -61,6 +70,85 @@ const HOOKS: ReadonlyArray<[string, string]> = [
   ["reference-transaction", REFERENCE_TRANSACTION],
 ];
 
+const DEVFLOW_EXEC = (subcmd: string): string =>
+  `if [ -x node_modules/.bin/nexus-devflow ]; then exec node_modules/.bin/nexus-devflow ${subcmd}; else exec nexus-devflow ${subcmd}; fi`;
+
+export const AGENTS_HOOKS = `${JSON.stringify(
+  {
+    "nexus-worktree-guard": {
+      SessionStart: [
+        {
+          type: "command",
+          command: `cd .. && ${DEVFLOW_EXEC("worktree guard-session")}`,
+          timeout: 15,
+        },
+      ],
+      PreToolUse: [
+        {
+          matcher: "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|.*apply_edits.*",
+          hooks: [
+            {
+              type: "command",
+              command: `cd .. && ${DEVFLOW_EXEC("worktree guard-write")}`,
+              timeout: 15,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  null,
+  2,
+)}\n`;
+
+export const CLAUDE_SETTINGS = `${JSON.stringify(
+  {
+    hooks: {
+      WorktreeCreate: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: `cd "$CLAUDE_PROJECT_DIR" && ${DEVFLOW_EXEC("worktree hook-create")}`,
+              timeout: 300,
+            },
+          ],
+        },
+      ],
+      WorktreeRemove: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: `cd "$CLAUDE_PROJECT_DIR" && ${DEVFLOW_EXEC("worktree hook-remove")}`,
+              timeout: 60,
+            },
+          ],
+        },
+      ],
+      PreToolUse: [
+        {
+          matcher: "Edit|Write|MultiEdit|NotebookEdit",
+          hooks: [
+            {
+              type: "command",
+              command: `cd "$CLAUDE_PROJECT_DIR" && ${DEVFLOW_EXEC("worktree guard-write")}`,
+              timeout: 15,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  null,
+  2,
+)}\n`;
+
+const AGENT_HOOKS: ReadonlyArray<[string, string]> = [
+  [AGENTS_HOOKS_PATH, AGENTS_HOOKS],
+  [CLAUDE_SETTINGS_PATH, CLAUDE_SETTINGS],
+];
+
 export function installHooks(repoRoot: string, git: (args: string[]) => void): string[] {
   const dir = join(repoRoot, HOOKS_DIR);
   mkdirSync(dir, { recursive: true });
@@ -76,6 +164,19 @@ export function installHooks(repoRoot: string, git: (args: string[]) => void): s
   return written;
 }
 
+/** 写入 Antigravity 与 Claude Code 钩子配置；已存在不覆盖 */
+export function installAgentHooks(repoRoot: string): string[] {
+  const written: string[] = [];
+  for (const [rel, body] of AGENT_HOOKS) {
+    const file = join(repoRoot, rel);
+    if (existsSync(file)) continue;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, body);
+    written.push(rel);
+  }
+  return written;
+}
+
 /**
  * 已存在但与 kit 当前版本内容不同的钩子（宿主改过，或装的是旧版 kit 的）：installHooks 不覆盖它们，
  * 升级 kit 后的新逻辑（如发版锁）就进不去——调用方据此提示宿主手动对比合并。
@@ -84,5 +185,13 @@ export function outdatedHooks(repoRoot: string): string[] {
   return HOOKS.flatMap(([name, body]) => {
     const file = join(repoRoot, HOOKS_DIR, name);
     return existsSync(file) && readFileSync(file, "utf8") !== body ? [`${HOOKS_DIR}/${name}`] : [];
+  });
+}
+
+/** 已存在但与 kit 当前版本不同的 AI 引擎钩子配置 */
+export function outdatedAgentHooks(repoRoot: string): string[] {
+  return AGENT_HOOKS.flatMap(([rel, body]) => {
+    const file = join(repoRoot, rel);
+    return existsSync(file) && readFileSync(file, "utf8") !== body ? [rel] : [];
   });
 }

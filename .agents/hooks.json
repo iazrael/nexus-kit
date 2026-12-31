@@ -1,0 +1,23 @@
+{
+  "nexus-worktree-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "cd .. && node packages/devflow/src/cli.ts worktree guard-session",
+        "timeout": 15
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|.*apply_edits.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd .. && node packages/devflow/src/cli.ts worktree guard-write",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

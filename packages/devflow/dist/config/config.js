@@ -95,6 +95,91 @@ export const DEFAULT_RELEASE_STEPS = [
     ["pnpm", "build"],
     ["pnpm", "run", "deploy"],
 ];
+function relFilePath(o, key, where) {
+    const v = str(o, key, where);
+    if (v.startsWith("/") || v.endsWith("/") || v.split("/").includes("..")) {
+        throw new Error(`[nexus.config] ${where}.${key} 的 ${JSON.stringify(v)} 必须是仓库内相对文件路径（不以 / 开头或结尾、不含 ..）`);
+    }
+    return v;
+}
+function parseDirNaming(o) {
+    const v = o.dirNaming;
+    if (v === undefined)
+        return "slug";
+    if (v === "slug" || v === "basename")
+        return v;
+    throw new Error('[nexus.config] worktree.dirNaming 必须是 "slug" 或 "basename"');
+}
+function parsePorts(o) {
+    const v = o.ports;
+    if (v === undefined || v === null)
+        return null;
+    if (!isObj(v))
+        throw new Error("[nexus.config] worktree.ports 必须是对象");
+    const entries = Object.entries(v);
+    if (entries.length === 0)
+        throw new Error("[nexus.config] worktree.ports 不能为空对象");
+    const out = {};
+    const seenOffsets = new Set();
+    for (const [name, offset] of entries) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+            throw new Error(`[nexus.config] worktree.ports 的键 ${JSON.stringify(name)} 不是合法环境变量名`);
+        }
+        if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0 || offset >= 65_000) {
+            throw new Error(`[nexus.config] worktree.ports.${name} 必须是 0 到 64999 的整数`);
+        }
+        if (seenOffsets.has(offset)) {
+            throw new Error(`[nexus.config] worktree.ports 存在重复端口偏移 ${offset}`);
+        }
+        seenOffsets.add(offset);
+        out[name] = offset;
+    }
+    return out;
+}
+function parseWorktreeConfig(raw, appRoot, defaultBase) {
+    const wt = section(raw, "worktree");
+    const base = str(wt, "base", "worktree", defaultBase);
+    if (!/^[\w./-]+$/.test(base) || base.startsWith("-"))
+        throw new Error("[nexus.config] worktree.base 不是合法分支名");
+    const portBase = posInt(wt, "portBase", "worktree", 4173);
+    if (portBase > 65_000)
+        throw new Error("[nexus.config] worktree.portBase 必须小于 65000");
+    const ports = parsePorts(wt);
+    const envFile = wt.envFile === undefined
+        ? ports !== null
+            ? ".env.worktree"
+            : null
+        : wt.envFile === null
+            ? null
+            : relFilePath(wt, "envFile", "worktree");
+    const devHint = wt.devHint === undefined || wt.devHint === null ? null : str(wt, "devHint", "worktree");
+    const share = relPathList(wt, "share", "worktree", [join(appRoot, ".build-number")]);
+    const isolatable = relPathList(wt, "isolatable", "worktree", share);
+    for (const p of isolatable) {
+        if (!share.includes(p))
+            throw new Error(`[nexus.config] worktree.isolatable 的 ${p} 不在 worktree.share 里——只能隔离共享项`);
+    }
+    return {
+        dir: wt.dir === undefined ? ".worktrees" : wt.dir === null ? null : str(wt, "dir", "worktree"),
+        base,
+        portBase,
+        portStep: posInt(wt, "portStep", "worktree", 10),
+        protectMain: bool(wt, "protectMain", "worktree", true),
+        dirNaming: parseDirNaming(wt),
+        ports,
+        envFile,
+        devHint,
+        share,
+        isolatable,
+        disposable: disposablePatterns(wt, "disposable", "worktree", []),
+        postCreate: commandList(wt, "postCreate", "worktree", [["pnpm", "install", "--frozen-lockfile"]], true),
+        // 合入可能改了锁文件（工作树里加了依赖）：先按锁文件装依赖，否则主仓库的验证找不到新依赖
+        postMerge: commandList(wt, "postMerge", "worktree", [
+            ["pnpm", "install", "--frozen-lockfile"],
+            ["pnpm", "build"],
+        ], true),
+    };
+}
 export function parseNexusConfig(raw, repoRoot, env = {}) {
     if (!isObj(raw))
         throw new Error("[nexus.config] 顶层必须是对象");
@@ -139,34 +224,7 @@ export function parseNexusConfig(raw, repoRoot, env = {}) {
                 throw new Error(`[nexus.config] deploy 路径 ${p} 只能含字母、数字与 _ . / -，且以 / 开头`);
         }
     }
-    const wt = section(raw, "worktree");
-    const base = str(wt, "base", "worktree", deploy?.branch ?? "main");
-    if (!/^[\w./-]+$/.test(base) || base.startsWith("-"))
-        throw new Error("[nexus.config] worktree.base 不是合法分支名");
-    const portBase = posInt(wt, "portBase", "worktree", 4173);
-    if (portBase > 65_000)
-        throw new Error("[nexus.config] worktree.portBase 必须小于 65000");
-    const share = relPathList(wt, "share", "worktree", [join(appRoot, ".build-number")]);
-    const isolatable = relPathList(wt, "isolatable", "worktree", share);
-    for (const p of isolatable) {
-        if (!share.includes(p))
-            throw new Error(`[nexus.config] worktree.isolatable 的 ${p} 不在 worktree.share 里——只能隔离共享项`);
-    }
-    const worktree = {
-        dir: wt.dir === undefined ? ".worktrees" : wt.dir === null ? null : str(wt, "dir", "worktree"),
-        base,
-        portBase,
-        portStep: posInt(wt, "portStep", "worktree", 10),
-        share,
-        isolatable,
-        disposable: disposablePatterns(wt, "disposable", "worktree", []),
-        postCreate: commandList(wt, "postCreate", "worktree", [["pnpm", "install", "--frozen-lockfile"]], true),
-        // 合入可能改了锁文件（工作树里加了依赖）：先按锁文件装依赖，否则主仓库的验证找不到新依赖
-        postMerge: commandList(wt, "postMerge", "worktree", [
-            ["pnpm", "install", "--frozen-lockfile"],
-            ["pnpm", "build"],
-        ], true),
-    };
+    const worktree = parseWorktreeConfig(raw, appRoot, deploy?.branch ?? "main");
     const rel = section(raw, "release");
     const release = {
         steps: commandList(rel, "steps", "release", DEFAULT_RELEASE_STEPS, false),
@@ -235,4 +293,14 @@ export function loadChangelogConfig(cwd = process.cwd()) {
     if (!isObj(raw))
         throw new Error("[nexus.config] 顶层必须是对象");
     return { repoRoot, changelog: parseChangelogConfig(raw) };
+}
+/** 守卫与工作树轻量命令只消费 appRoot、deploy.branch 与 worktree 段，不校验 task/deploy 等无关配置。 */
+export function loadWorktreeConfig(cwd = process.cwd()) {
+    const repoRoot = findConfigDir(cwd);
+    const raw = readConfigFile(repoRoot);
+    if (!isObj(raw))
+        throw new Error("[nexus.config] 顶层必须是对象");
+    const appRoot = str(raw, "appRoot", "", ".");
+    const defaultBase = isObj(raw.deploy) && typeof raw.deploy.branch === "string" && raw.deploy.branch !== "" ? raw.deploy.branch : "main";
+    return { repoRoot, worktree: parseWorktreeConfig(raw, appRoot, defaultBase) };
 }

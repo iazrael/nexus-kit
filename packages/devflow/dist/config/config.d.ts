@@ -1,4 +1,5 @@
 import type { TaskConfig } from "../task/types.ts";
+import { type DirNaming } from "../worktree/worktree-lib.ts";
 export interface DeployConfig {
     /** ssh 目标，如 root@1.2.3.4 */
     target: string;
@@ -27,6 +28,16 @@ export interface WorktreeConfig {
     /** 主仓库的预览端口；工作树从 portBase + portStep 起按 portStep 分配 */
     portBase: number;
     portStep: number;
+    /** 是否在主工作树/主干分支启用防误改与防直提守卫（默认 true） */
+    protectMain: boolean;
+    /** 工作树目录命名策略：slug（/ 转 -，默认）或 basename（仅取末段） */
+    dirNaming: DirNaming;
+    /** 多端口偏移声明（环境变量名 → 相对基准端口的偏移）；null 表示单端口模式 */
+    ports: Record<string, number> | null;
+    /** 建树时写入端口表的相对路径；配了 ports 时默认 ".env.worktree"，设为 null 关闭落盘 */
+    envFile: string | null;
+    /** 建树完成后打印的开发启动提示；null 时使用默认 --port 提示 */
+    devHint: string | null;
     /** 不入 git、建树时软链回主仓库共享的路径（相对仓库根） */
     share: string[];
     /** share 里允许隔离成本树副本的项（isolate 与建树 --isolate 的可选名字），缺省等于 share；只读原料不列进来 */
@@ -81,3 +92,5 @@ export declare function parseNexusConfig(raw: unknown, repoRoot: string, env?: N
 export declare function loadNexusConfigAt(dir: string, env?: NodeJS.ProcessEnv): NexusConfig;
 export declare function loadNexusConfig(cwd?: string, env?: NodeJS.ProcessEnv): NexusConfig;
 export declare function loadChangelogConfig(cwd?: string): Pick<NexusConfig, "repoRoot" | "changelog">;
+/** 守卫与工作树轻量命令只消费 appRoot、deploy.branch 与 worktree 段，不校验 task/deploy 等无关配置。 */
+export declare function loadWorktreeConfig(cwd?: string): Pick<NexusConfig, "repoRoot" | "worktree">;

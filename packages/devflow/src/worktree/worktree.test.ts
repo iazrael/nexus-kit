@@ -169,14 +169,14 @@ describe("子模块工作树", () => {
       expect(worktreeList(h.env())[0]).toBe(`${h.sub}  [main]  主仓库（预览端口 4173）`);
       const { root } = worktreeNew(h.env(), { branch: "feat/submodule" });
       await yieldLoop();
-      expect(root).toBe(join(h.wtDir, "submodule"));
+      expect(root).toBe(join(h.wtDir, "feat-submodule"));
       expect(readlinkSync(join(root, ".build-number"))).toBe(join(h.sub, ".build-number"));
       mkdirSync(join(root, "nested"));
       const env = h.env(caller === "主工作区" ? h.sub : join(root, "nested"));
       expect(worktreeList(env)[0]).toContain(h.sub);
       const second = worktreeNew(env, { branch: "feat/second" });
       await yieldLoop();
-      expect(second.root).toBe(join(h.wtDir, "second"));
+      expect(second.root).toBe(join(h.wtDir, "feat-second"));
       commitIn(root, "submodule-change");
       await yieldLoop();
       const head = git(root, "rev-parse", "HEAD");
@@ -185,9 +185,9 @@ describe("子模块工作树", () => {
       expect(git(h.sub, "rev-parse", "HEAD")).toBe(head);
       expect(h.runs.at(-1)).toEqual({ line: "verify", cwd: h.sub });
       expect(h.parentState()).toEqual(before);
-      worktreeRemove(h.env(), "submodule", { force: false });
+      worktreeRemove(h.env(), "feat-submodule", { force: false });
       await yieldLoop();
-      worktreeRemove(h.env(), "second", { force: false });
+      worktreeRemove(h.env(), "feat/second", { force: false });
       await yieldLoop();
       expect(existsSync(root)).toBe(false);
       expect(worktreeList(h.env())).toHaveLength(1);
@@ -205,7 +205,7 @@ describe("子模块工作树", () => {
     expect(() => worktreeMerge(h.env(), "feat/dirty-submodule")).toThrow(/工作区不干净/);
     expect(readFileSync(join(h.sub, "a.txt"), "utf8")).toBe("local edit\n");
     writeFileSync(join(root, "keep.txt"), "keep\n");
-    expect(() => worktreeRemove(h.env(), "dirty-submodule", { force: false })).toThrow(/keep.txt/);
+    expect(() => worktreeRemove(h.env(), "feat-dirty-submodule", { force: false })).toThrow(/keep.txt/);
     expect(existsSync(root)).toBe(true);
     expect(h.parentState()).toEqual(before);
   });
@@ -242,22 +242,56 @@ describe("子模块工作树", () => {
 });
 
 describe("worktree new", () => {
-  it("建在默认工作树目录（.worktrees）、自主干新建分支、共享项软链回主仓库、登记端口、跑 postCreate", () => {
+  it("建在默认工作树目录（.worktrees）、默认 slug 命名防撞名、共享项软链回主仓库、登记端口、跑 postCreate", () => {
     const h = harness();
     const { root, port } = worktreeNew(h.env(), { branch: "feat/x" });
-    expect(root).toBe(join(h.main, ".worktrees/x"));
-    expect(root).toBe(join(h.wtDir, "x"));
+    expect(root).toBe(join(h.main, ".worktrees/feat-x"));
+    expect(root).toBe(join(h.wtDir, "feat-x"));
     expect(git(root, "branch", "--show-current")).toBe("feat/x");
     expect(readlinkSync(join(root, ".build-number"))).toBe(join(h.main, ".build-number"));
     expect(readFileSync(join(root, "research/doc.md"), "utf8")).toBe("档案\n");
     expect(port).toBe(4183);
     expect(h.runs).toEqual([{ line: "setup", cwd: root }]);
+    // 同末段不同前缀不撞名
+    const fix = worktreeNew(h.env(), { branch: "fix/x" });
+    expect(fix.root).toBe(join(h.wtDir, "fix-x"));
+  });
+
+  it("dirNaming: basename 保持旧末段命名", () => {
+    const h = harness({ dirNaming: "basename" });
+    const { root } = worktreeNew(h.env(), { branch: "feat/auth" });
+    expect(root).toBe(join(h.wtDir, "auth"));
+  });
+
+  it("多端口声明避开伴生端口冲突、自动落盘 envFile 且回收时不误拦", () => {
+    const h = harness({ ports: { SERVER_PORT: 0, VITE_PORT: 1 }, envFile: ".env.worktree", portStep: 2 });
+    writeFileSync(join(h.main, ".gitignore"), ".build-number\nresearch\n.env.worktree\n");
+    git(h.main, "add", ".gitignore");
+    git(h.main, "commit", "-q", "-m", "ignore env.worktree");
+    // 4175 的伴生端口 4176 正在监听，应跳过 4175 选 4177
+    h.procs.listen.set(99, [4176]);
+    const first = worktreeNew(h.env(), { branch: "feat/ports-a" });
+    expect(first.port).toBe(4177);
+    expect(first.ports).toEqual({ SERVER_PORT: 4177, VITE_PORT: 4178 });
+    expect(readFileSync(join(first.root, ".env.worktree"), "utf8")).toBe("SERVER_PORT=4177\nVITE_PORT=4178\n");
+    // ls 展示多端口；监听伴生端口也显示服务在跑
+    h.procs.listen.set(100, [4178]);
+    expect(worktreeList(h.env()).find((l) => l.includes("feat/ports-a"))).toContain("SERVER_PORT=4177, VITE_PORT=4178（服务在跑）");
+    // .env.worktree 自动进回收白名单
+    worktreeRemove(h.env(), "feat-ports-a", { force: false });
+    expect(existsSync(first.root)).toBe(false);
+  });
+
+  it("envFile 未被 .gitignore 忽略时打印警告但不阻断建树", () => {
+    const h = harness({ ports: { PORT: 0 }, envFile: ".env.custom" });
+    worktreeNew(h.env(), { branch: "feat/warn-env" });
+    expect(h.logs.some((l) => l.includes(".env.custom") && l.includes(".gitignore"))).toBe(true);
   });
 
   it("显式配置 dir: null 时回退到主仓库同级目录", () => {
     const h = harness({ dir: null });
     const { root } = worktreeNew(h.env(), { branch: "feat/legacy-dir" });
-    expect(root).toBe(join(h.base, "app-worktrees/legacy-dir"));
+    expect(root).toBe(join(h.base, "app-worktrees/feat-legacy-dir"));
   });
 
   it("端口避开已登记与正在监听的；目标已存在拒绝；未知隔离项拒绝", () => {
@@ -419,11 +453,22 @@ describe("worktree merge", () => {
     const h = harness();
     const { root } = worktreeNew(h.env(), { branch: "feat/x" });
     commitIn(root, "b1");
-    expect(worktreeMerge(h.env(), "x")).toBe("ff");
+    expect(worktreeMerge(h.env(), "feat-x")).toBe("ff");
     expect(git(h.main, "rev-parse", "main")).toBe(git(h.main, "rev-parse", "feat/x"));
     expect(git(h.main, "rev-list", "--merges", "main")).toBe("");
     expect(h.runs.at(-1)).toEqual({ line: "verify", cwd: h.main });
+    expect(h.logs.some((l) => l.includes("pnpm worktree:rm feat-x"))).toBe(true);
     expect(worktreeMerge(h.env(), "feat/x")).toBe("up-to-date");
+  });
+
+  it("目标工作树有未提交改动时默认拒绝合入，加 allowDirtyWorktree 放行", () => {
+    const h = harness();
+    const { root } = worktreeNew(h.env(), { branch: "feat/dirty-wt" });
+    commitIn(root, "c1");
+    writeFileSync(join(root, "forgotten.txt"), "uncommitted\n");
+    expect(() => worktreeMerge(h.env(), "feat/dirty-wt")).toThrow(/目标工作树.*未提交改动/);
+    expect(() => worktreeMerge(h.env(), "feat/dirty-wt")).toThrow(/forgotten\.txt/);
+    expect(worktreeMerge(h.env(), "feat/dirty-wt", { allowDirtyWorktree: true })).toBe("ff");
   });
 
   it("合入改了 postMerge：快进后按合入后的配置执行新命令", () => {

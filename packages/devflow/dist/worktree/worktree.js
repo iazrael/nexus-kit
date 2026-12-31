@@ -19,8 +19,9 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pidAlive, sleepMs } from "./worktree-procs.js";
-import { branchOfWorktreeArg, classifyLeftovers, dirOfSymlinksOnly, formatMergeConflictNotice, isInside, isLockStale, mergeIntoBase, parseWorktreeList, pickPort, restoreAfterFailedMerge, } from "./worktree-lib.js";
+import { branchOfWorktreeArg, classifyLeftovers, dirOfSymlinksOnly, formatEnvWorktree, formatMergeConflictNotice, isInside, isLockStale, mergeIntoBase, parseWorktreeList, pickPort, resolvePortMap, restoreAfterFailedMerge, worktreeDirName, } from "./worktree-lib.js";
 const PORT_FILE = "nexus-port";
+const PORTS_JSON_FILE = "nexus-ports.json";
 const CREATE_LOCK = "nexus-worktree.lock";
 const MERGE_LOCK = "nexus-merge.lock";
 /** Claude 建树钩子起的分支前缀：合并过就随回收删除 */
@@ -104,12 +105,12 @@ function statOrNull(path) {
         throw error;
     }
 }
-function layoutOf(env) {
-    const commonDir = realpathSync(git(env.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+export function resolveRepoLayout(cwd, dir) {
+    const commonDir = realpathSync(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
     let mainRoot = dirname(commonDir);
     if (basename(commonDir) !== ".git") {
         // 子模块的公共目录在父仓库内；core.worktree 相对于该公共目录定位主工作区。
-        const configuredRoot = git(env.cwd, "config", "--local", "--default", "", "--get", "core.worktree");
+        const configuredRoot = git(cwd, "config", "--local", "--default", "", "--get", "core.worktree");
         if (configuredRoot === "")
             throw new Error("[worktree] 缺少主工作区路径，拒绝操作其他仓库");
         mainRoot = realpathSync(resolve(commonDir, configuredRoot));
@@ -117,12 +118,36 @@ function layoutOf(env) {
         if (mainCommonDir !== commonDir)
             throw new Error("[worktree] 无法确认主工作区：Git 公共目录不匹配，拒绝操作其他仓库");
     }
-    const worktreesDir = env.config.dir === null ? resolve(mainRoot, "..", `${basename(mainRoot)}-worktrees`) : resolve(mainRoot, env.config.dir);
+    const worktreesDir = dir === null ? resolve(mainRoot, "..", `${basename(mainRoot)}-worktrees`) : resolve(mainRoot, dir);
     return { mainRoot, commonDir, worktreesDir };
 }
-function worktrees(layout) {
+function layoutOf(env) {
+    return resolveRepoLayout(env.cwd, env.config.dir);
+}
+export function listRepoWorktrees(layout) {
     // Git 对子模块把元数据目录列为第一条路径，主工作区以已核验的布局为准。
     return parseWorktreeList(git(layout.mainRoot, "worktree", "list", "--porcelain")).map((wt) => wt.main ? { ...wt, path: layout.mainRoot } : wt);
+}
+function worktrees(layout) {
+    return listRepoWorktrees(layout);
+}
+function readPortsJson(file) {
+    if (!existsSync(file))
+        return undefined;
+    try {
+        const raw = JSON.parse(readFileSync(file, "utf8"));
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+            return undefined;
+        const out = {};
+        for (const [k, v] of Object.entries(raw)) {
+            if (typeof v === "number" && Number.isInteger(v))
+                out[k] = v;
+        }
+        return Object.keys(out).length > 0 ? out : undefined;
+    }
+    catch {
+        return undefined;
+    }
 }
 function registeredPorts(layout) {
     const result = new Map();
@@ -137,8 +162,11 @@ function registeredPorts(layout) {
             continue; // 损坏的工作树（.git 文件失效）：不登记端口，不拖垮 new/ls
         }
         const file = join(gitDir, PORT_FILE);
-        if (existsSync(file))
-            result.set(wt.path, Number(readFileSync(file, "utf8").trim()));
+        if (!existsSync(file))
+            continue;
+        const port = Number(readFileSync(file, "utf8").trim());
+        const ports = readPortsJson(join(gitDir, PORTS_JSON_FILE));
+        result.set(wt.path, ports ? { port, ports } : { port });
     }
     return result;
 }
@@ -210,7 +238,7 @@ export function worktreeNew(env, opts) {
     const isolate = (opts.isolate ?? []).map((n) => n.replace(/\/+$/, ""));
     assertIsolatable(env.config, isolate);
     const layout = layoutOf(env);
-    const root = resolve(layout.worktreesDir, basename(opts.branch));
+    const root = resolve(layout.worktreesDir, worktreeDirName(opts.branch, env.config.dirNaming));
     if (existsSync(root))
         throw new Error(`[worktree] 目标已存在：${root}`);
     return createWorktree(env, layout, root, opts.branch, opts.from ?? env.config.base, new Set(isolate));
@@ -223,26 +251,61 @@ function ensureWorktreesDir(layout) {
             writeFileSync(ignoreFile, "*\n");
     }
 }
+function writeWorktreeEnvFile(env, root, port, ports) {
+    if (env.config.envFile === null)
+        return;
+    const target = join(root, env.config.envFile);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, formatEnvWorktree(ports ?? { PORT: port }));
+    try {
+        git(root, "check-ignore", "-q", env.config.envFile);
+    }
+    catch {
+        env.log(`[worktree] ⚠ ${env.config.envFile} 未被 .gitignore 忽略，会让工作树出现未跟踪文件——把 ${env.config.envFile} 加入 .gitignore`);
+    }
+}
 function createWorktree(env, layout, root, branch, from, isolate) {
     const existed = branchExists(layout.mainRoot, branch);
     let added = false;
     try {
-        const port = withCreateLock(layout, () => {
+        const offsets = env.config.ports ? Object.values(env.config.ports) : [0];
+        const { port, ports } = withCreateLock(layout, () => {
             ensureWorktreesDir(layout);
             git(layout.mainRoot, "worktree", "add", ...(existed ? [root, branch] : [root, "-b", branch, from]));
             added = true;
-            const taken = new Set([...registeredPorts(layout).values(), ...[...env.procs.listening().values()].flat()]);
-            const picked = pickPort(taken, env.config.portBase, env.config.portStep);
-            writeFileSync(join(git(root, "rev-parse", "--absolute-git-dir"), PORT_FILE), `${picked}\n`);
-            return picked;
+            const taken = new Set([...env.procs.listening().values()].flat());
+            for (const off of offsets)
+                taken.add(env.config.portBase + off);
+            for (const entry of registeredPorts(layout).values()) {
+                taken.add(entry.port);
+                for (const off of offsets)
+                    taken.add(entry.port + off);
+                if (entry.ports) {
+                    for (const p of Object.values(entry.ports))
+                        taken.add(p);
+                }
+            }
+            const picked = pickPort(taken, env.config.portBase, env.config.portStep, offsets);
+            const wtGitDir = git(root, "rev-parse", "--absolute-git-dir");
+            writeFileSync(join(wtGitDir, PORT_FILE), `${picked}\n`);
+            const portMap = env.config.ports ? resolvePortMap(picked, env.config.ports) : undefined;
+            if (portMap)
+                writeFileSync(join(wtGitDir, PORTS_JSON_FILE), `${JSON.stringify(portMap, null, 2)}\n`);
+            return { port: picked, ports: portMap };
         });
-        env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），预览端口 ${port}`);
+        const portDesc = ports
+            ? `端口 ${Object.entries(ports)
+                .map(([k, v]) => `${k}=${v}`)
+                .join(" ")}`
+            : `预览端口 ${port}`;
+        env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），${portDesc}`);
+        writeWorktreeEnvFile(env, root, port, ports);
         linkShares(env, layout, root, isolate);
         for (const [cmd, ...args] of env.config.postCreate)
             env.run(cmd, args, root);
         warnMissingHooks(env, root);
         buildCodeGraph(env, layout, root);
-        return { root, port };
+        return ports ? { root, port, ports } : { root, port };
     }
     catch (error) {
         if (added) {
@@ -397,15 +460,18 @@ function resolveBranchArg(layout, arg) {
     return branch;
 }
 /**
- * 工作树名或路径 → 已登记的工作树根：先按工作树目录下的名字找，再按路径找（当前目录里恰好有同名
- * 目录时不被它带偏）。都不是已登记的工作树返回 null。
+ * 工作树名、路径或分支名 → 已登记的工作树根：先按工作树目录下的名字找，再按路径找（当前目录里恰好有同名
+ * 目录时不被它带偏），最后按分支名兜底匹配。都不是已登记的工作树返回 null。
  */
 function resolveWorktreeArg(layout, list, arg) {
     const candidates = [resolve(layout.worktreesDir, arg), ...(existsSync(arg) ? [realpathSync(arg)] : [])];
-    return candidates.find((c) => list.some((w) => w.path === c)) ?? null;
+    const byPath = candidates.find((c) => list.some((w) => w.path === c));
+    if (byPath !== undefined)
+        return byPath;
+    return list.find((w) => !w.main && w.branch === arg)?.path ?? null;
 }
 /** 合回主干（只快进）+ 合入后命令；返回 "ff" 或 "up-to-date" */
-export function worktreeMerge(env, arg) {
+export function worktreeMerge(env, arg, opts = {}) {
     const base = env.config.base;
     if (arg === "" || arg.startsWith("-"))
         throw new Error(`[worktree] 非法分支名：${arg}`);
@@ -421,6 +487,13 @@ export function worktreeMerge(env, arg) {
         const dirty = gitRaw(layout.mainRoot, "status", "--porcelain");
         if (dirty !== "")
             throw new Error(`[worktree] 主仓库工作区不干净，先提交或挪走：\n${dirty}`);
+        const targetWt = worktrees(layout).find((w) => !w.main && w.branch === branch && existsSync(w.path));
+        if (targetWt !== undefined && opts.allowDirtyWorktree !== true) {
+            const wtDirty = gitRaw(targetWt.path, "status", "--porcelain");
+            if (wtDirty !== "") {
+                throw new Error(`[worktree] 目标工作树 ${targetWt.path} 有未提交改动，先提交后再合入（确认忽略未提交改动加 --allow-dirty-worktree）：\n${wtDirty}`);
+            }
+        }
         const headBefore = runMain("rev-parse", "HEAD");
         let mode;
         try {
@@ -470,7 +543,8 @@ export function worktreeMerge(env, arg) {
                         : ""), { cause: error });
             }
         }
-        env.log(`[worktree] 合入完成。回收：pnpm worktree:rm ${basename(branch)}；分支不再需要可 git branch -d ${branch}`);
+        const rmHint = targetWt !== undefined ? basename(targetWt.path) : worktreeDirName(branch, env.config.dirNaming);
+        env.log(`[worktree] 合入完成。回收：pnpm worktree:rm ${rmHint}；分支不再需要可 git branch -d ${branch}`);
         return mode;
     });
 }
@@ -534,6 +608,7 @@ function withMergeLock(layout, branch, base, fn) {
 // ───────────── rm ─────────────
 function leftovers(env, root) {
     const lines = gitRaw(root, "-c", "core.quotePath=false", "status", "--porcelain", "--ignored").split("\n");
+    const autoDisposable = ["/.env.worktree", ...(env.config.envFile !== null ? [`/${env.config.envFile}`] : [])];
     return classifyLeftovers(lines, (p) => {
         try {
             const abs = join(root, p);
@@ -549,7 +624,7 @@ function leftovers(env, root) {
     }, 
     // 共享项的软链本身已按软链放行；isolate 出的本地目录是真文件，可能有本树生成或手写的内容，
     // 照样拦下——确属可再生的由宿主登记进 worktree.disposable
-    env.config.disposable);
+    [...env.config.disposable, ...autoDisposable]);
 }
 function servicesIn(env, root) {
     const listen = env.procs.listening();
@@ -631,15 +706,31 @@ export function worktreeList(env) {
     const listening = [...env.procs.listening().values()].flat();
     const base = env.config.base;
     return worktrees(layout).map((wt) => {
-        if (wt.main)
-            return `${wt.path}  [${wt.branch ?? "detached"}]  主仓库（预览端口 ${env.config.portBase}）`;
+        if (wt.main) {
+            const mainPorts = env.config.ports
+                ? Object.entries(resolvePortMap(env.config.portBase, env.config.ports))
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join(", ")
+                : `预览端口 ${env.config.portBase}`;
+            return `${wt.path}  [${wt.branch ?? "detached"}]  主仓库（${mainPorts}）`;
+        }
         if (!existsSync(wt.path))
             return `${wt.path}  [${wt.branch ?? "detached"}]  目录已不存在，执行 git worktree prune 清理登记`;
-        const port = ports.get(wt.path);
+        const entry = ports.get(wt.path);
         const ahead = wt.branch === null ? "?" : git(layout.mainRoot, "rev-list", "--count", `${base}..${wt.branch}`);
         const { blocking } = leftovers(env, wt.path);
+        const portFact = (() => {
+            if (entry === undefined)
+                return "端口未登记";
+            if (entry.ports !== undefined) {
+                const pairs = Object.entries(entry.ports).map(([k, v]) => `${k}=${v}`);
+                const running = Object.values(entry.ports).some((p) => listening.includes(p));
+                return `端口 ${pairs.join(", ")}${running ? "（服务在跑）" : ""}`;
+            }
+            return `端口 ${entry.port}${listening.includes(entry.port) ? "（服务在跑）" : ""}`;
+        })();
         const facts = [
-            port === undefined ? "端口未登记" : `端口 ${port}${listening.includes(port) ? "（服务在跑）" : ""}`,
+            portFact,
             `领先 ${base} ${ahead} 个提交`,
             blocking.length > 0 ? `${blocking.length} 处未提交/不可再生文件` : "干净",
             ...(wt.locked ? ["已锁定（有 Claude 会话在用）"] : []),

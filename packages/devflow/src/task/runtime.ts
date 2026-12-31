@@ -331,7 +331,14 @@ export function start(ctx: TaskContext, id: string, owner: string) {
     const created = worktreeNew(
       {
         cwd: snap.sourceRoot,
-        config: { ...ctx.backend, dir: snap.config.worktreeDir, share: [], postCreate: snap.config.postCreate },
+        config: {
+          ...ctx.backend,
+          dir: snap.config.worktreeDir,
+          dirNaming: "basename",
+          envFile: null,
+          share: [],
+          postCreate: snap.config.postCreate,
+        },
         loadConfig: (dir) => loadNexusConfigAt(dir).worktree,
         procs: systemProcessProbe(),
         log: (message) => process.stderr.write(`[task] ${message}\n`),

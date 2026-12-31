@@ -1,4 +1,7 @@
 export type RunGit = (...argv: string[]) => string;
+export type DirNaming = "slug" | "basename";
+/** 根据分支名与命名策略计算工作树目录名：slug 把 / 转为 -，basename 取末段 */
+export declare function worktreeDirName(branch: string, naming?: DirNaming): string;
 export interface WorktreeEntry {
     path: string;
     /** 检出的分支名（不带 refs/heads/）；detached 为 null */
@@ -31,8 +34,13 @@ export declare function mergeIntoBase(runGit: RunGit, base: string, branch: stri
  * 未跟踪文件不碰）。返回是否做了还原；HEAD 已变（合入其实成功）时不动并返回 false。
  */
 export declare function restoreAfterFailedMerge(runGit: RunGit, headBefore: string): boolean;
-/** 取最小的未占用端口：base 归主仓库，工作树从 base+step 起按 step 递增；taken = 已登记 ∪ 正在监听 */
-export declare function pickPort(taken: ReadonlySet<number>, base: number, step: number): number;
+/**
+ * 取最小的未占用端口槽位：base 归主仓库，工作树从 base+step 起按 step 递增；
+ * offsets 指定同一槽位内的所有伴生端口偏移（默认 [0]），要求全部偏移端口均未被占用且不超过 65535。
+ */
+export declare function pickPort(taken: ReadonlySet<number>, base: number, step: number, offsets?: readonly number[]): number;
+export declare function resolvePortMap(basePort: number, ports: Readonly<Record<string, number>>): Record<string, number>;
+export declare function formatEnvWorktree(ports: Readonly<Record<string, number>>): string;
 /** 解析 `lsof -nP -iTCP -sTCP:LISTEN -Fpn` → pid → 端口列表 */
 export declare function parseLsofListen(out: string): Map<number, number[]>;
 /** 解析 `lsof -a -d cwd -Fpn` → pid → 工作目录 */

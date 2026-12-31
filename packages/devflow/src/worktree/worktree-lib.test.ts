@@ -9,6 +9,7 @@ import {
   classifyLeftovers,
   compileDisposablePattern,
   dirOfSymlinksOnly,
+  formatEnvWorktree,
   formatMergeConflictNotice,
   isInside,
   isLockStale,
@@ -16,6 +17,8 @@ import {
   parseLsofListen,
   parseWorktreeList,
   pickPort,
+  resolvePortMap,
+  worktreeDirName,
 } from "./worktree-lib.ts";
 
 describe("branchOfWorktreeArg", () => {
@@ -48,6 +51,15 @@ describe("branchOfWorktreeArg", () => {
   });
 });
 
+describe("worktreeDirName", () => {
+  it("slug 把 / 转为 -，basename 取末段", () => {
+    expect(worktreeDirName("feat/auth")).toBe("feat-auth");
+    expect(worktreeDirName("fix/auth", "slug")).toBe("fix-auth");
+    expect(worktreeDirName("feat/ui/auth", "slug")).toBe("feat-ui-auth");
+    expect(worktreeDirName("feat/auth", "basename")).toBe("auth");
+  });
+});
+
 describe("pickPort", () => {
   it("从 base+step 起按 step 递增，不占主仓库的 base", () => {
     expect(pickPort(new Set(), 4173, 10)).toBe(4183);
@@ -57,6 +69,13 @@ describe("pickPort", () => {
   it("删掉中间的工作树后再建，补回空位而不是按数量算", () => {
     expect(pickPort(new Set([4193]), 4173, 10)).toBe(4183);
     expect(pickPort(new Set([4183, 4193]), 4173, 10)).toBe(4203);
+  });
+
+  it("多端口偏移：任一伴生端口被占则跳过该槽位，且不超过 65535", () => {
+    expect(pickPort(new Set([4184]), 4173, 10, [0, 1])).toBe(4193);
+    expect(pickPort(new Set([4183, 4194]), 4173, 10, [0, 1])).toBe(4203);
+    expect(resolvePortMap(4193, { SERVER_PORT: 0, VITE_PORT: 1 })).toEqual({ SERVER_PORT: 4193, VITE_PORT: 4194 });
+    expect(formatEnvWorktree({ SERVER_PORT: 4193, VITE_PORT: 4194 })).toBe("SERVER_PORT=4193\nVITE_PORT=4194\n");
   });
 
   it("端口段耗尽时抛错而不是返回重复端口", () => {

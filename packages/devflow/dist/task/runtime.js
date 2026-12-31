@@ -253,7 +253,14 @@ export function start(ctx, id, owner) {
         check(snap.spec.branch.split("/").at(-1) === id, "分支末段必须与任务标识一致");
         const created = worktreeNew({
             cwd: snap.sourceRoot,
-            config: { ...ctx.backend, dir: snap.config.worktreeDir, share: [], postCreate: snap.config.postCreate },
+            config: {
+                ...ctx.backend,
+                dir: snap.config.worktreeDir,
+                dirNaming: "basename",
+                envFile: null,
+                share: [],
+                postCreate: snap.config.postCreate,
+            },
             loadConfig: (dir) => loadNexusConfigAt(dir).worktree,
             procs: systemProcessProbe(),
             log: (message) => process.stderr.write(`[task] ${message}\n`),

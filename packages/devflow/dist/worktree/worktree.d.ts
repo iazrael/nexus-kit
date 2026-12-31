@@ -1,4 +1,5 @@
 import type { WorktreeConfig } from "../config/config.ts";
+import { type WorktreeEntry } from "./worktree-lib.ts";
 /** 本机进程探测与处置（生产实现见 worktree-procs.ts） */
 export interface ProcessProbe {
     /** pid → 监听端口 */
@@ -36,6 +37,14 @@ export interface LockSnapshot {
  * 不把别人刚拿到的锁删掉。返回是否真清掉了残锁。
  */
 export declare function removeStaleLock(lock: string, seen: LockSnapshot): boolean;
+/** 解析出的仓库布局：主仓库根、git 公共目录、工作树父目录 */
+export interface Layout {
+    mainRoot: string;
+    commonDir: string;
+    worktreesDir: string;
+}
+export declare function resolveRepoLayout(cwd: string, dir: string | null): Layout;
+export declare function listRepoWorktrees(layout: Pick<Layout, "mainRoot">): WorktreeEntry[];
 export interface NewOptions {
     branch: string;
     /** 新分支起点，默认主干 */
@@ -47,6 +56,7 @@ export interface NewOptions {
 export declare function worktreeNew(env: WorktreeEnv, opts: NewOptions): {
     root: string;
     port: number;
+    ports?: Record<string, number>;
 };
 /**
  * 在当前工作树把共享项改为本树独立：默认复制主仓库现有内容，empty 留空目录；已是本地目录的保留。
@@ -54,8 +64,12 @@ export declare function worktreeNew(env: WorktreeEnv, opts: NewOptions): {
  * 之前已替换的项保持独立（已替换的项是完整副本，不需要回退）。
  */
 export declare function worktreeIsolate(env: WorktreeEnv, names: readonly string[], empty: boolean): void;
+export interface MergeOptions {
+    /** 允许检出待合入分支的工作树存在未提交改动时继续合入 */
+    allowDirtyWorktree?: boolean;
+}
 /** 合回主干（只快进）+ 合入后命令；返回 "ff" 或 "up-to-date" */
-export declare function worktreeMerge(env: WorktreeEnv, arg: string): "ff" | "up-to-date";
+export declare function worktreeMerge(env: WorktreeEnv, arg: string, opts?: MergeOptions): "ff" | "up-to-date";
 /**
  * 回收工作树：先停服务，再查残留，最后删目录。分支保留。
  * 调用方的当前目录在待删树内时拒绝：目录删掉后调用方 shell 的工作目录失效，后续命令一律

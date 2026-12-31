@@ -9,7 +9,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { installHooks } from "../packages/devflow/src/hooks/hooks.ts";
+import { installAgentHooks, installHooks } from "../packages/devflow/src/hooks/hooks.ts";
 import { kitPackageNames, rewriteKitDeps, KIT_REPO } from "./init-app-lib.ts";
 
 const KIT = resolve(import.meta.dirname, "..");
@@ -66,8 +66,9 @@ replaceIn("src/app.tsx", [["Nexus App", title]]);
 replaceIn("CLAUDE.md", [["Nexus App", title]]);
 
 // .githooks/ 必须入库：core.hooksPath 是相对路径，git 在每个工作树里按该树的根目录找钩子，
-// 不入库的话工作树里没有 CHANGELOG 门禁与发版锁。这里只写文件，core.hooksPath 由 pnpm hooks 设置
+// 不入库的话工作树里没有主仓保护、CHANGELOG 门禁与发版锁。这里只写文件，core.hooksPath 由 pnpm hooks 设置
 installHooks(dest, () => {});
+installAgentHooks(dest);
 
 console.log(`[init-app] 已生成 ${dest}（kit v${kitVersion}，依赖来自 ${KIT_REPO}）
 下一步：

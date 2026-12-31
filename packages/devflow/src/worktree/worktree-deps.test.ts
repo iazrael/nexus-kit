@@ -1,0 +1,155 @@
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  computeDepsStamp,
+  DEPS_STAMP_FILE,
+  detectPackageManager,
+  readDepsStamp,
+  syncWorktreeDeps,
+  type SyncDepsDeps,
+} from "./worktree-deps.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...argv: string[]): string {
+  return execFileSync("git", argv, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function makeRepoWithWorktree(lockFile = "pnpm-lock.yaml", lockContent = "lockfileVersion: '9.0'\n") {
+  const base = mkdtempSync(join(tmpdir(), "nexus-deps-"));
+  dirs.push(base);
+  const main = join(base, "repo");
+  mkdirSync(main, { recursive: true });
+  git(main, "init", "-q", "-b", "main");
+  git(main, "config", "user.email", "t@e.st");
+  git(main, "config", "user.name", "t");
+  writeFileSync(join(main, lockFile), lockContent);
+  git(main, "add", "-A");
+  git(main, "commit", "-q", "-m", "init");
+  const wt = join(main, ".worktrees/feat-a");
+  git(main, "worktree", "add", "-q", wt, "-b", "feat/a");
+  return { main: realpathSync(main), wt: realpathSync(wt) };
+}
+
+function fakeDeps(over: Partial<SyncDepsDeps> = {}): { deps: SyncDepsDeps; logs: string[]; installs: string[]; clones: number } {
+  const logs: string[] = [];
+  const installs: string[] = [];
+  let clones = 0;
+  const deps: SyncDepsDeps = {
+    platform: "darwin",
+    arch: "arm64",
+    nodeAbi: "127",
+    cloneDir: (src, dest) => {
+      clones += 1;
+      cpSync(src, dest, { recursive: true });
+    },
+    runInstall: (cmd, args, cwd) => {
+      installs.push(`${cmd} ${args.join(" ")}`);
+      mkdirSync(join(cwd, "node_modules"), { recursive: true });
+    },
+    log: (m) => logs.push(m),
+    ...over,
+  };
+  return {
+    deps,
+    logs,
+    installs,
+    get clones() {
+      return clones;
+    },
+  };
+}
+
+describe("detectPackageManager & stamp", () => {
+  it("按 lockfile 自动识别 pnpm / npm，缺失时报错", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nexus-pm-"));
+    dirs.push(dir);
+    expect(() => detectPackageManager(dir)).toThrow(/--pm/);
+    writeFileSync(join(dir, "package-lock.json"), "{}\n");
+    expect(detectPackageManager(dir)).toBe("npm");
+    writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    expect(detectPackageManager(dir)).toBe("pnpm");
+  });
+});
+
+describe("syncWorktreeDeps", () => {
+  it("post-create：macOS 且主仓无 stamp 但 lockfile 一致时 APFS 克隆并写 stamp，再次运行跳过", () => {
+    const { main, wt } = makeRepoWithWorktree();
+    mkdirSync(join(main, "node_modules/pkg"), { recursive: true });
+    writeFileSync(join(main, "node_modules/pkg/index.js"), "export default 1;\n");
+
+    const f = fakeDeps();
+    const r1 = syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f.deps);
+    expect(r1.action).toBe("cloned");
+    expect(f.clones).toBe(1);
+    expect(f.installs).toEqual([]);
+    expect(existsSync(join(wt, "node_modules/pkg/index.js"))).toBe(true);
+    expect(readDepsStamp(join(wt, "node_modules"))?.pm).toBe("pnpm");
+
+    const r2 = syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f.deps);
+    expect(r2.action).toBe("skipped");
+  });
+
+  it("post-create：APFS 克隆失败时清理临时目录并回落到包管理器安装", () => {
+    const { main, wt } = makeRepoWithWorktree("package-lock.json", '{"lockfileVersion":3}\n');
+    mkdirSync(join(main, "node_modules/a"), { recursive: true });
+    const f = fakeDeps({
+      cloneDir: (_src, dest) => {
+        mkdirSync(dest, { recursive: true });
+        throw new Error("EXDEV: cross-device link");
+      },
+    });
+    const r = syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f.deps);
+    expect(r.action).toBe("installed");
+    expect(f.installs).toEqual(["npm ci"]);
+    expect(f.logs.some((l) => l.includes("回落"))).toBe(true);
+    expect(readDepsStamp(join(wt, "node_modules"))?.pm).toBe("npm");
+  });
+
+  it("post-create：非 macOS 或主仓 stamp Node ABI 不匹配时直接走包管理器安装", () => {
+    const { main, wt } = makeRepoWithWorktree();
+    mkdirSync(join(main, "node_modules/a"), { recursive: true });
+    const staleStamp = computeDepsStamp(main, "pnpm", { nodeAbi: "115", platform: "darwin", arch: "arm64" })!;
+    writeFileSync(join(main, "node_modules", DEPS_STAMP_FILE), JSON.stringify(staleStamp));
+
+    const f1 = fakeDeps();
+    expect(syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f1.deps).action).toBe("installed");
+    expect(f1.installs).toEqual(["pnpm install --frozen-lockfile"]);
+
+    const f2 = fakeDeps({ platform: "linux" });
+    rmSync(join(wt, "node_modules"), { recursive: true, force: true });
+    expect(syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f2.deps).action).toBe("installed");
+  });
+
+  it("post-merge：stamp 一致时跳过安装，lockfile 变化后重装并刷新 stamp", () => {
+    const { main } = makeRepoWithWorktree();
+    const f = fakeDeps();
+    expect(syncWorktreeDeps({ cwd: main, mode: "post-merge" }, f.deps).action).toBe("installed");
+    expect(syncWorktreeDeps({ cwd: main, mode: "post-merge" }, f.deps).action).toBe("skipped");
+
+    writeFileSync(join(main, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n# changed\n");
+    expect(syncWorktreeDeps({ cwd: main, mode: "post-merge" }, f.deps).action).toBe("installed");
+    expect(f.installs).toHaveLength(2);
+  });
+
+  it("支持 --dir 子目录并拒绝越界路径", () => {
+    const { main, wt } = makeRepoWithWorktree();
+    mkdirSync(join(main, "server/node_modules/a"), { recursive: true });
+    writeFileSync(join(main, "server/package-lock.json"), '{"v":1}\n');
+    mkdirSync(join(wt, "server"), { recursive: true });
+    writeFileSync(join(wt, "server/package-lock.json"), '{"v":1}\n');
+
+    const f = fakeDeps();
+    const r = syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "server", pm: "npm" }, f.deps);
+    expect(r.action).toBe("cloned");
+    expect(r.targetDir).toBe(join(wt, "server"));
+    expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "../escape" }, f.deps)).toThrow(/相对路径/);
+    expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "missing" }, f.deps)).toThrow(/不存在/);
+  });
+});

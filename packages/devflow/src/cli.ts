@@ -2,18 +2,18 @@
 /**
  * nexus-devflow：工程流程命令入口（读宿主仓库根 nexus.config.json）。
  * 每个子命令支持 --help/-h 查用法（子命令清单见下方 USAGE，注释不再重复维护）；
- * docs-audit、check-changelog、install-hooks、deploy 是零参数命令，多余参数拒绝执行，
+ * docs-audit、check-changelog、deploy 是零参数命令，install-hooks 仅接受 --agents，多余参数拒绝执行，
  * 防止误传参数（如 --help）直接触发部署、装钩子等实际动作。
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { changelogGate } from "./changelog/check-changelog.ts";
 import { loadChangelogConfig, loadNexusConfig, loadNexusConfigAt } from "./config/config.ts";
 import { auditDocs } from "./docs/docs-audit.ts";
-import { installHooks, outdatedHooks } from "./hooks/hooks.ts";
+import { installAgentHooks, installHooks, outdatedAgentHooks, outdatedHooks } from "./hooks/hooks.ts";
 
 function git(args: string[], cwd?: string): string {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}) });
@@ -31,30 +31,35 @@ function listMarkdown(dir: string): string[] {
 }
 
 const USAGE = `用法：nexus-devflow <子命令>（子命令后加 --help 查详情）
-  docs-audit        活文档审计（基准行/状态行/索引登记/相对链接）
-  check-changelog   precommit：源码有改动而 CHANGELOG 无新增条目即拒
-  install-hooks     core.hooksPath → .githooks，写入 pre-commit
-  deploy            部署 dist 到自有服务器（冒烟 + 自动回滚）
-  worktree <子命令>  并行开发工作树：new / merge / rm / ls / isolate / hook-create / hook-remove
-  release           发版一条命令（--ack 执行、--lock 手动放锁、--unlock 清锁）
-  task <子命令>      多 Agent 任务派发与原会话续跑`;
+  docs-audit              活文档审计（基准行/状态行/索引登记/相对链接）
+  check-changelog         precommit：源码有改动而 CHANGELOG 无新增条目即拒
+  install-hooks [--agents] core.hooksPath → .githooks，写入 Git 钩子（--agents 同步写入 Antigravity / Claude Code 钩子）
+  deploy                  部署 dist 到自有服务器（冒烟 + 自动回滚）
+  worktree <子命令>        并行开发工作树：new / merge / rm / ls / isolate / guard-* / main-edit / sync-deps / hook-*
+  release                 发版一条命令（--ack 执行、--lock 手动放锁、--unlock 清锁）
+  task <子命令>            多 Agent 任务派发与原会话续跑`;
 
 const WORKTREE_USAGE = `用法：
   nexus-devflow worktree new <分支名> [--from=<起点>] [--isolate=<共享项,共享项>]
-  nexus-devflow worktree merge <分支名|工作树目录名|路径>
-  nexus-devflow worktree rm <工作树目录名|路径> [--force]
+  nexus-devflow worktree merge <分支名|工作树目录名|路径> [--allow-dirty-worktree]
+  nexus-devflow worktree rm <工作树目录名|路径|分支名> [--force]
   nexus-devflow worktree ls
   nexus-devflow worktree isolate <共享项,共享项> [--empty]     （在工作树里执行）
+  nexus-devflow worktree guard-commit                         （Git pre-commit 主仓直提守卫）
+  nexus-devflow worktree guard-write                          （Antigravity / Claude Code PreToolUse 写前守卫，读 stdin JSON）
+  nexus-devflow worktree guard-session                        （Antigravity SessionStart 主仓提醒，读 stdin JSON）
+  nexus-devflow worktree main-edit on|off|status              （开关临时主仓编辑豁免）
+  nexus-devflow worktree sync-deps post-create|post-merge [--pm npm|pnpm] [--dir <子目录>]
   nexus-devflow worktree hook-create | hook-remove           （Claude Code 钩子，读 stdin JSON）
 
-  new      在项目下的 .worktrees/（或 worktree.dir 配置目录）下建树：自主干新建分支、共享项软链回主仓库、登记预览端口、
-           跑 worktree.postCreate。--isolate 列出的共享项留空目录，由本树自己生成。
-  merge    把分支合回主干：分支须先在工作树 git rebase <主干> 并验证，这里只快进；分叉即拒绝；被钩子
-           拦下时自动还原主仓库残留；合入后在主仓库跑 worktree.postMerge，失败非零退出。单独执行，
-           不与检查、回收串在一条命令里。
-  rm       回收：先停该树起的服务与 pm2 应用，再删目录；未提交改动或不可再生的被忽略文件拒绝回收，
-           确认都不要了加 --force。分支保留。
-  isolate  把共享项改为本树独立：默认复制主仓库现有内容，--empty 留空。`;
+  new        在项目下的 .worktrees/（或 worktree.dir 配置目录）下建树：自主干新建分支、共享项软链回主仓库、登记预览端口、
+             跑 worktree.postCreate。--isolate 列出的共享项留空目录，由本树自己生成。
+  merge      把分支合回主干：检查主仓与目标工作树均干净，分支须先在工作树 git rebase <主干> 并验证，这里只快进；
+             分叉即拒绝；被钩子拦下时自动还原主仓库残留；合入后在主仓库跑 worktree.postMerge，失败非零退出。
+  rm         回收：先停该树起的服务与 pm2 应用，再删目录；未提交改动或不可再生的被忽略文件拒绝回收，
+             确认都不要了加 --force。分支保留。
+  isolate    把共享项改为本树独立：默认复制主仓库现有内容，--empty 留空。
+  sync-deps  macOS 下经 APFS CoW 秒级克隆主仓 node_modules（校验 lockfile SHA-256 与 Node ABI/OS/Arch），失败自动回落安装。`;
 
 const RELEASE_USAGE = `用法：
   nexus-devflow release                            发版前置校验（主仓库、主干、干净、落款小节、tag 未占用），不带 --ack 校验后拒绝
@@ -63,7 +68,7 @@ const RELEASE_USAGE = `用法：
   nexus-devflow release --unlock                   清除发版锁`;
 
 /** 零参数命令：不解析业务参数，--help/-h 打印用法退出 0，多余参数拒绝执行 */
-const NO_ARG_CMDS = new Set(["docs-audit", "check-changelog", "install-hooks", "deploy"]);
+const NO_ARG_CMDS = new Set(["docs-audit", "check-changelog", "deploy"]);
 
 function noArgGate(cmd: string, rest: string[]): number | undefined {
   if (rest.some((a) => a === "--help" || a === "-h")) {
@@ -82,6 +87,16 @@ function runToStderr(cmd: string, args: readonly string[], cwd: string): void {
   execFileSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
 }
 
+function readStdinJsonSafe(): unknown {
+  const raw = readFileSync(0, "utf8").trim();
+  if (raw === "") return {};
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return {};
+  }
+}
+
 async function worktreeCmd(argv: string[]): Promise<number> {
   const [sub, ...rest] = argv;
   if (sub === "--help" || sub === "-h") {
@@ -96,12 +111,66 @@ async function worktreeCmd(argv: string[]): Promise<number> {
       isolate: { type: "string" },
       force: { type: "boolean" },
       empty: { type: "boolean" },
+      "allow-dirty-worktree": { type: "boolean" },
+      pm: { type: "string" },
+      dir: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (sub === undefined || values.help === true) {
     console.log(WORKTREE_USAGE);
     return sub === undefined ? 2 : 0;
+  }
+  if (sub === "guard-commit") {
+    const { guardCommit } = await import("./worktree/worktree-guard.ts");
+    const verdict = guardCommit(process.cwd());
+    if (verdict.notice) console.error(verdict.notice);
+    if (!verdict.allow) {
+      console.error(verdict.reason ?? "[worktree] 禁止在主工作树直接提交");
+      return 1;
+    }
+    return 0;
+  }
+  if (sub === "guard-write") {
+    const { guardWrite } = await import("./worktree/worktree-guard.ts");
+    const out = guardWrite(process.cwd(), readStdinJsonSafe());
+    console.log(JSON.stringify(out));
+    return 0;
+  }
+  if (sub === "guard-session") {
+    const { guardSession } = await import("./worktree/worktree-guard.ts");
+    const out = guardSession(process.cwd(), readStdinJsonSafe());
+    console.log(JSON.stringify(out));
+    return 0;
+  }
+  if (sub === "main-edit") {
+    const { worktreeMainEdit } = await import("./worktree/worktree-guard.ts");
+    const action = positionals[0];
+    if (action !== "on" && action !== "off" && action !== "status") {
+      console.error("用法：nexus-devflow worktree main-edit on|off|status");
+      return 2;
+    }
+    console.log(worktreeMainEdit(process.cwd(), action));
+    return 0;
+  }
+  if (sub === "sync-deps") {
+    const { syncWorktreeDeps } = await import("./worktree/worktree-deps.ts");
+    const mode = positionals[0];
+    if (mode !== "post-create" && mode !== "post-merge") {
+      console.error("用法：nexus-devflow worktree sync-deps post-create|post-merge [--pm npm|pnpm] [--dir <子目录>]");
+      return 2;
+    }
+    const pm = values.pm;
+    if (pm !== undefined && pm !== "npm" && pm !== "pnpm") {
+      throw new Error(`[sync-deps] --pm 必须是 npm 或 pnpm，收到：${pm}`);
+    }
+    syncWorktreeDeps({
+      cwd: process.cwd(),
+      mode,
+      ...(pm === undefined ? {} : { pm }),
+      ...(values.dir === undefined ? {} : { dir: values.dir }),
+    });
+    return 0;
   }
   const wt = await import("./worktree/worktree.ts");
   const { systemProcessProbe } = await import("./worktree/worktree-procs.ts");
@@ -123,21 +192,29 @@ async function worktreeCmd(argv: string[]): Promise<number> {
   switch (sub) {
     case "new": {
       const branch = need("分支名");
-      const { root, port } = wt.worktreeNew(env, {
+      const { root, port, ports } = wt.worktreeNew(env, {
         branch,
         isolate: list(values.isolate),
         ...(values.from === undefined ? {} : { from: values.from }),
       });
+      const portLine = ports
+        ? `端口 ${Object.entries(ports)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(" ")}${env.config.envFile ? `（已写入 ${env.config.envFile}）` : ""}`
+        : `预览端口 ${port}（已登记到本工作树）`;
+      const startLine = env.config.devHint
+        ? `启动开发：${env.config.devHint}`
+        : `起服务加 --port ${port} --strictPort，端口撞了会静默连到别的检出。`;
       console.log(`
 [worktree] 就绪：${root}
-  预览端口 ${port}（已登记到本工作树）：起服务加 --port ${port} --strictPort，端口撞了会静默连到别的检出。
+  ${portLine}；${startLine}
   做完且验证全绿后：在本工作树 git rebase ${env.config.base} 并在变基后的代码上重新验证，
   然后回主仓库单独执行合回：pnpm worktree:merge ${branch}（即 nexus-devflow worktree merge）
-  确认合入成功后回收：pnpm worktree:rm ${root.split("/").pop() ?? branch}`);
+  确认合入成功后回收：pnpm worktree:rm ${basename(root)}`);
       return 0;
     }
     case "merge":
-      wt.worktreeMerge(env, need("分支名"));
+      wt.worktreeMerge(env, need("分支名"), { allowDirtyWorktree: values["allow-dirty-worktree"] === true });
       return 0;
     case "rm":
       wt.worktreeRemove(env, need("工作树名"), { force: values.force === true });
@@ -277,6 +354,29 @@ async function main(cmd: string | undefined, rest: string[]): Promise<number> {
     }
 
     case "install-hooks": {
+      let values: { agents?: boolean; help?: boolean };
+      let positionals: string[];
+      try {
+        ({ values, positionals } = parseArgs({
+          args: rest,
+          allowPositionals: true,
+          options: {
+            agents: { type: "boolean" },
+            help: { type: "boolean", short: "h" },
+          },
+        }));
+      } catch (error) {
+        console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
+        return 2;
+      }
+      if (values.help === true) {
+        console.log(USAGE);
+        return 0;
+      }
+      if (positionals.length > 0) {
+        console.error(`nexus-devflow install-hooks 不接受位置参数：${positionals.join(" ")}\n${USAGE}`);
+        return 2;
+      }
       const cfg = loadNexusConfig();
       const written = installHooks(cfg.repoRoot, (args) => void git(args, cfg.repoRoot));
       console.log(`[hooks] core.hooksPath=.githooks${written.length > 0 ? `，已写入 ${written.join("、")}` : "（钩子已存在，未覆盖）"}`);
@@ -284,8 +384,20 @@ async function main(cmd: string | undefined, rest: string[]): Promise<number> {
       if (outdated.length > 0) {
         console.warn(
           `[hooks] ⚠ ${outdated.join("、")} 与当前 kit 版本的内容不同，未覆盖（可能是宿主改过或旧版 kit 装的）——` +
-            "手动对比 @nexus-kit/devflow 的 hooks 导出（PRE_COMMIT / REFERENCE_TRANSACTION）合并进去，否则 kit 的新逻辑不生效（如发版锁、pre-commit 先找项目依赖再找 PATH 的命令查找）",
+            "手动对比 @nexus-kit/devflow 的 hooks 导出（PRE_COMMIT / REFERENCE_TRANSACTION）合并进去，否则 kit 的新逻辑不生效（如主仓保护、发版锁、pre-commit 命令查找）",
         );
+      }
+      if (values.agents === true) {
+        const writtenAgents = installAgentHooks(cfg.repoRoot);
+        console.log(
+          `[hooks] AI 引擎钩子${writtenAgents.length > 0 ? `已写入 ${writtenAgents.join("、")}` : "（.agents/hooks.json 与 .claude/settings.json 均已存在，未覆盖）"}`,
+        );
+        const outdatedAgents = outdatedAgentHooks(cfg.repoRoot);
+        if (outdatedAgents.length > 0) {
+          console.warn(
+            `[hooks] ⚠ ${outdatedAgents.join("、")} 与当前 kit 版本的内容不同，未覆盖——手动对比 @nexus-kit/devflow 的 AGENTS_HOOKS / CLAUDE_SETTINGS 合并进去`,
+          );
+        }
       }
       return 0;
     }

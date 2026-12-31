@@ -3,7 +3,12 @@
  * 回收前的残留分类、合入裁决与失败善后、锁残留判定。不碰文件系统；需要 git 的函数经 runGit 注入，
  * 副作用都在 worktree.ts。
  */
-import { resolve, sep } from "node:path";
+import { basename, resolve, sep } from "node:path";
+/** 根据分支名与命名策略计算工作树目录名：slug 把 / 转为 -，basename 取末段 */
+export function worktreeDirName(branch, naming = "slug") {
+    const trimmed = branch.replace(/^\/+|\/+$/g, "");
+    return naming === "basename" ? basename(trimmed) : trimmed.replace(/\//g, "-");
+}
 /** 解析 `git worktree list --porcelain`；第一条是主仓库 */
 export function parseWorktreeList(out) {
     const result = [];
@@ -67,14 +72,29 @@ export function restoreAfterFailedMerge(runGit, headBefore) {
     return true;
 }
 const PORT_SLOTS = 50;
-/** 取最小的未占用端口：base 归主仓库，工作树从 base+step 起按 step 递增；taken = 已登记 ∪ 正在监听 */
-export function pickPort(taken, base, step) {
+/**
+ * 取最小的未占用端口槽位：base 归主仓库，工作树从 base+step 起按 step 递增；
+ * offsets 指定同一槽位内的所有伴生端口偏移（默认 [0]），要求全部偏移端口均未被占用且不超过 65535。
+ */
+export function pickPort(taken, base, step, offsets = [0]) {
+    const offs = offsets.length > 0 ? offsets : [0];
     for (let slot = 1; slot <= PORT_SLOTS; slot++) {
         const port = base + step * slot;
-        if (!taken.has(port))
+        if (offs.every((off) => port + off <= 65_535 && !taken.has(port + off)))
             return port;
     }
     throw new Error(`[worktree] ${PORT_SLOTS} 个端口段全部占满，先回收不用的工作树`);
+}
+export function resolvePortMap(basePort, ports) {
+    const out = {};
+    for (const [key, offset] of Object.entries(ports))
+        out[key] = basePort + offset;
+    return out;
+}
+export function formatEnvWorktree(ports) {
+    return `${Object.entries(ports)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n")}\n`;
 }
 /** 解析 `lsof -nP -iTCP -sTCP:LISTEN -Fpn` → pid → 端口列表 */
 export function parseLsofListen(out) {
