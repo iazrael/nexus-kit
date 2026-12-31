@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+- 内部：`.github/workflows/publish.yml` 的 `actions/checkout`、`actions/setup-node`、`pnpm/action-setup` 升至 `v5`（原生 Node 24 runtime），并将 `node-version` 升至 `24`。
+
 ## [0.18.1] - 2026-12-31
 
 - 优化：`nexus-devflow worktree sync-deps post-create` 在 macOS 上改为按顶层条目 8 路并发分片执行 APFS `cp -Rc` 克隆，大仓 `node_modules` 克隆耗时减半以上。
