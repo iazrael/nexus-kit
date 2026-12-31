@@ -7,6 +7,7 @@ import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   branchOfWorktreeArg,
+  buildChildEnv,
   buildChildPath,
   classifyLeftovers,
   compileDisposablePattern,
@@ -36,6 +37,18 @@ describe("buildChildPath", () => {
       `/usr/bin${delimiter}/repo/node_modules/.bin/`,
     );
     expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", delimiter)).toBe("/repo/node_modules/.bin");
+  });
+
+  it("buildChildEnv 保留原 Path 大小写键名且不覆盖无关字段", () => {
+    const winEnv = buildChildEnv("/repo/node_modules/.bin/nexus-devflow", { Path: "/usr/bin", HOME: "/h" });
+    expect(winEnv.Path).toBe(`/repo/node_modules/.bin${delimiter}/usr/bin`);
+    expect(winEnv.PATH).toBeUndefined();
+    expect(winEnv.HOME).toBe("/h");
+    const orig = { PATH: `/repo/node_modules/.bin${delimiter}/usr/bin` };
+    expect(buildChildEnv("/repo/node_modules/.bin/nexus-devflow", orig)).toBe(orig);
+    const mixed = buildChildEnv("/repo/node_modules/.bin/nexus-devflow", { Path: "/other", PATH: "/usr/bin" });
+    expect(mixed.PATH).toBe(`/repo/node_modules/.bin${delimiter}/usr/bin`);
+    expect(mixed.Path).toBe("/other");
   });
 });
 

@@ -1,5 +1,6 @@
 import type { WorktreeConfig } from "../config/config.ts";
 import { type SyncDepsOptions, type SyncDepsResult } from "./worktree-deps.ts";
+import { resolveRepoLayout, type Layout } from "./worktree-layout.ts";
 import { type WorktreeEntry } from "./worktree-lib.ts";
 /** 本机进程探测与处置（生产实现见 worktree-procs.ts） */
 export interface ProcessProbe {
@@ -40,13 +41,7 @@ export interface LockSnapshot {
  * 不把别人刚拿到的锁删掉。返回是否真清掉了残锁。
  */
 export declare function removeStaleLock(lock: string, seen: LockSnapshot): boolean;
-/** 解析出的仓库布局：主仓库根、git 公共目录、工作树父目录 */
-export interface Layout {
-    mainRoot: string;
-    commonDir: string;
-    worktreesDir: string;
-}
-export declare function resolveRepoLayout(cwd: string, dir: string | null): Layout;
+export { resolveRepoLayout, type Layout };
 export declare function listRepoWorktrees(layout: Pick<Layout, "mainRoot">): WorktreeEntry[];
 export interface NewOptions {
     branch: string;

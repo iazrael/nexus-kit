@@ -37,11 +37,13 @@ export interface DeployConfig {
 export interface WorktreeSyncDepsConfig {
   /** 显式指定包管理器；省略时按目标目录 lockfile 自动探测 */
   pm?: PackageManager;
-  /** 同步目标子目录（相对仓库根）；省略时默认为 appRoot（"." 时为仓库根） */
+  /** 显式同步目标子目录（相对仓库根，"." 表示仓库根）；省略时按 appRoot 优先、无 lockfile 时自动回落仓库根 */
   dir?: string;
 }
 
 export interface WorktreeConfig {
+  /** 应用根（与顶层 appRoot 同步，供 syncDeps 未显式指定 dir 时优先探测） */
+  appRoot?: string;
   /** 工作树父目录（相对主仓库根）；未配置默认 ".worktrees"；null = 主仓库同级的「<仓库目录名>-worktrees」 */
   dir: string | null;
   /** 主干分支：合入目标，也是新工作树的默认起点 */
@@ -228,11 +230,10 @@ function normalizeOptionalSubDir(raw: string): string | undefined {
   return clean === "" || clean === "." ? undefined : clean;
 }
 
-function parseSyncDeps(o: Obj, appRoot: string): WorktreeSyncDepsConfig | null {
+function parseSyncDeps(o: Obj): WorktreeSyncDepsConfig | null {
   const v = o.syncDeps;
   if (v === undefined || v === false) return null;
-  const normalizedAppRoot = normalizeOptionalSubDir(appRoot);
-  if (v === true) return normalizedAppRoot === undefined ? {} : { dir: normalizedAppRoot };
+  if (v === true) return {};
   if (!isObj(v)) {
     throw new Error('[nexus.config] worktree.syncDeps 必须是布尔值或对象（{ pm?: "npm" | "pnpm", dir?: string }）');
   }
@@ -253,10 +254,7 @@ function parseSyncDeps(o: Obj, appRoot: string): WorktreeSyncDepsConfig | null {
     if (typeof v.dir !== "string" || v.dir === "" || v.dir.startsWith("/") || v.dir.split("/").includes("..")) {
       throw new Error(`[nexus.config] worktree.syncDeps.dir 的 ${JSON.stringify(v.dir)} 必须是仓库内相对路径（不以 / 开头、不含 ..）`);
     }
-    const clean = normalizeOptionalSubDir(v.dir);
-    if (clean !== undefined) out.dir = clean;
-  } else if (normalizedAppRoot !== undefined) {
-    out.dir = normalizedAppRoot;
+    out.dir = normalizeOptionalSubDir(v.dir) ?? ".";
   }
   return out;
 }
@@ -282,8 +280,10 @@ function parseWorktreeConfig(raw: Obj, appRoot: string, defaultBase: string): Wo
   for (const p of isolatable) {
     if (!share.includes(p)) throw new Error(`[nexus.config] worktree.isolatable 的 ${p} 不在 worktree.share 里——只能隔离共享项`);
   }
-  const syncDeps = parseSyncDeps(wt, appRoot);
+  const normalizedAppRoot = normalizeOptionalSubDir(appRoot) ?? ".";
+  const syncDeps = parseSyncDeps(wt);
   return {
+    appRoot: normalizedAppRoot,
     dir: wt.dir === undefined ? ".worktrees" : wt.dir === null ? null : str(wt, "dir", "worktree"),
     base,
     portBase,

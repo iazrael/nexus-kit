@@ -18,6 +18,16 @@ export function buildChildPath(entryScript: string | undefined, currentPath: str
   return `${binDir}${delimiter}${parts.join(delimiter)}`;
 }
 
+/** 生成前置了 CLI bin 目录的子进程 env（兼容 Windows 大小写 Path 键名） */
+export function buildChildEnv(entryScript: string | undefined, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const pathKey = Object.prototype.hasOwnProperty.call(baseEnv, "PATH")
+    ? "PATH"
+    : (Object.keys(baseEnv).find((k) => k.toLowerCase() === "path") ?? "PATH");
+  const nextPath = buildChildPath(entryScript, baseEnv[pathKey]);
+  if (nextPath === undefined || nextPath === baseEnv[pathKey]) return baseEnv;
+  return { ...baseEnv, [pathKey]: nextPath };
+}
+
 /** 根据分支名与命名策略计算工作树目录名：slug 把 / 转为 -，basename 取末段 */
 export function worktreeDirName(branch: string, naming: DirNaming = "slug"): string {
   const trimmed = branch.replace(/^\/+|\/+$/g, "");

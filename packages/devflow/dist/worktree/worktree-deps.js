@@ -8,8 +8,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isInside } from "./worktree-lib.js";
-import { resolveRepoLayout } from "./worktree.js";
+import { buildChildEnv, isInside } from "./worktree-lib.js";
+import { resolveRepoLayout } from "./worktree-layout.js";
 export const DEPS_STAMP_FILE = ".nexus-deps-stamp.json";
 export const DEFAULT_CLONE_WORKERS = 8;
 const CP_BATCH_SIZE = 500;
@@ -82,7 +82,7 @@ export function defaultSyncDepsDeps(log = (m) => console.log(m)) {
             cloneDirApfs(src, dest);
         },
         runInstall: (cmd, args, cwd) => {
-            execFileSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
+            execFileSync(cmd, args, { cwd, stdio: ["ignore", 2, 2], env: buildChildEnv(process.argv[1], process.env) });
         },
         log,
     };
@@ -193,16 +193,37 @@ function syncInPlace(targetDir, pm, deps) {
     writeStamp(nm, current);
     return { action: "installed", pm, targetDir };
 }
+function hasLockfile(targetDir, pm) {
+    if (pm !== undefined)
+        return lockFileOf(targetDir, pm) !== null;
+    return lockFileOf(targetDir, "pnpm") !== null || lockFileOf(targetDir, "npm") !== null;
+}
+function resolveSyncSubDir(wtRoot, opts) {
+    if (opts.dir !== undefined)
+        return validateSubDir(opts.dir);
+    const candidate = validateSubDir(opts.fallbackDir);
+    if (candidate === "")
+        return "";
+    const candidateDir = resolve(wtRoot, candidate);
+    if (!isInside(candidateDir, wtRoot)) {
+        throw new Error(`[sync-deps] fallbackDir 越出仓库根目录：${opts.fallbackDir ?? ""}`);
+    }
+    if (existsSync(candidateDir) && hasLockfile(candidateDir, opts.pm))
+        return candidate;
+    if (hasLockfile(wtRoot, opts.pm))
+        return "";
+    return candidate;
+}
 /** 同步工作树或主仓的 node_modules 依赖 */
 export function syncWorktreeDeps(opts, deps = defaultSyncDepsDeps()) {
-    const subDir = validateSubDir(opts.dir);
     const wtRoot = realpathSync(git(opts.cwd, "rev-parse", "--show-toplevel"));
+    const subDir = resolveSyncSubDir(wtRoot, opts);
     const { mainRoot } = resolveRepoLayout(opts.cwd, null);
     const targetDir = subDir === "" ? wtRoot : resolve(wtRoot, subDir);
     if (!existsSync(targetDir))
         throw new Error(`[sync-deps] 目标目录不存在：${targetDir}`);
     if (!isInside(realpathSync(targetDir), wtRoot)) {
-        throw new Error(`[sync-deps] --dir 解析后越出仓库根目录：${opts.dir ?? ""}`);
+        throw new Error(`[sync-deps] --dir 解析后越出仓库根目录：${opts.dir ?? opts.fallbackDir ?? ""}`);
     }
     const pm = opts.pm ?? detectPackageManager(targetDir);
     if (opts.mode === "post-merge" || wtRoot === mainRoot) {

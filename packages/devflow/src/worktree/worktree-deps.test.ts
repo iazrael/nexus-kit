@@ -174,6 +174,37 @@ describe("syncWorktreeDeps", () => {
     expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "../escape" }, f.deps)).toThrow(/相对路径/);
     expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "missing" }, f.deps)).toThrow(/不存在/);
   });
+
+  it("fallbackDir（appRoot）：子目录有 lockfile 时优先子目录；workspace monorepo 仅根有 lockfile 时自动回落仓库根；显式 dir 不回落", () => {
+    const { main, wt } = makeRepoWithWorktree("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    mkdirSync(join(main, "node_modules/root-pkg"), { recursive: true });
+    mkdirSync(join(wt, "apps/web"), { recursive: true });
+
+    const f1 = fakeDeps();
+    const rRoot = syncWorktreeDeps({ cwd: wt, mode: "post-create", fallbackDir: "apps/web" }, f1.deps);
+    expect(rRoot.action).toBe("cloned");
+    expect(rRoot.targetDir).toBe(wt);
+
+    // 显式指定 dir: "apps/web" 且无 lockfile 时不回落，直接报错
+    expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "apps/web" }, f1.deps)).toThrow(/找不到/);
+
+    // 子目录自带 lockfile 时优先同步子目录
+    mkdirSync(join(main, "apps/web/node_modules/sub-pkg"), { recursive: true });
+    writeFileSync(join(main, "apps/web/package-lock.json"), '{"v":1}\n');
+    writeFileSync(join(wt, "apps/web/package-lock.json"), '{"v":1}\n');
+    const f2 = fakeDeps();
+    const rSub = syncWorktreeDeps({ cwd: wt, mode: "post-create", fallbackDir: "apps/web" }, f2.deps);
+    expect(rSub.action).toBe("cloned");
+    expect(rSub.targetDir).toBe(join(wt, "apps/web"));
+    expect(rSub.pm).toBe("npm");
+
+    // 显式 dir: "." 时严格走仓库根（即便子目录有 lockfile）
+    rmSync(join(wt, "node_modules"), { recursive: true, force: true });
+    const f3 = fakeDeps();
+    const rExplicitRoot = syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "." }, f3.deps);
+    expect(rExplicitRoot.targetDir).toBe(wt);
+    expect(rExplicitRoot.pm).toBe("pnpm");
+  });
 });
 
 describe("partitionEntries & cloneDirApfs", () => {

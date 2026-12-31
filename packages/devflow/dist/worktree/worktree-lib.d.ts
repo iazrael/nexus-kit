@@ -2,6 +2,8 @@ export type RunGit = (...argv: string[]) => string;
 export type DirNaming = "slug" | "basename";
 /** 将当前 CLI 入口所在目录前置到子进程 PATH（归一化去重），确保 postCreate/postMerge 可直接调用 nexus-devflow */
 export declare function buildChildPath(entryScript: string | undefined, currentPath: string | undefined): string | undefined;
+/** 生成前置了 CLI bin 目录的子进程 env（兼容 Windows 大小写 Path 键名） */
+export declare function buildChildEnv(entryScript: string | undefined, baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 /** 根据分支名与命名策略计算工作树目录名：slug 把 / 转为 -，basename 取末段 */
 export declare function worktreeDirName(branch: string, naming?: DirNaming): string;
 export interface WorktreeEntry {

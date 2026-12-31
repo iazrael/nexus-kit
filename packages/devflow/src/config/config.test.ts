@@ -57,6 +57,7 @@ describe("parseNexusConfig", () => {
 
   it("工作树段缺省值：主干随部署分支、端口 4173 起步、默认主仓保护与 slug 命名、共享应用根构建计数器、syncDeps 关闭、postCreate 默认空、合入后安装再构建", () => {
     expect(parseNexusConfig({ appRoot: "apps/web", deploy: { ...DEPLOY, branch: "trunk" } }, "/repo").worktree).toEqual({
+      appRoot: "apps/web",
       dir: ".worktrees",
       base: "trunk",
       portBase: 4173,
@@ -83,7 +84,8 @@ describe("parseNexusConfig", () => {
       postMerge: [["pnpm", "build"]],
     });
     expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: true } }, "/repo").worktree).toMatchObject({
-      syncDeps: { dir: "apps/web" },
+      appRoot: "apps/web",
+      syncDeps: {},
       postCreate: [],
       postMerge: [["pnpm", "build"]],
     });
@@ -96,14 +98,18 @@ describe("parseNexusConfig", () => {
     });
     expect(parseNexusConfig({ worktree: { syncDeps: { pm: "npm", dir: "." } } }, "/repo").worktree.syncDeps).toEqual({
       pm: "npm",
+      dir: ".",
     });
     expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: { pm: "npm", dir: "." } } }, "/repo").worktree.syncDeps).toEqual({
       pm: "npm",
+      dir: ".",
     });
-    expect(parseNexusConfig({ appRoot: "./", worktree: { syncDeps: true } }, "/repo").worktree.syncDeps).toEqual({});
+    expect(parseNexusConfig({ appRoot: "./", worktree: { syncDeps: true } }, "/repo").worktree).toMatchObject({
+      appRoot: ".",
+      syncDeps: {},
+    });
     expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: { pm: "npm" } } }, "/repo").worktree.syncDeps).toEqual({
       pm: "npm",
-      dir: "apps/web",
     });
     expect(parseNexusConfig({}, "/repo").worktree).toMatchObject({ dir: ".worktrees", base: "main", share: [".build-number"] });
     expect(parseNexusConfig({ worktree: { dir: null } }, "/repo").worktree.dir).toBeNull();
@@ -140,6 +146,7 @@ describe("parseNexusConfig", () => {
       "/repo",
     ).worktree;
     expect(wt).toEqual({
+      appRoot: ".",
       dir: "../wt",
       base: "dev",
       portBase: 5000,

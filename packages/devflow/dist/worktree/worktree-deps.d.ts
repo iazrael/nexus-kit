@@ -26,7 +26,10 @@ export interface SyncDepsOptions {
     cwd: string;
     mode: SyncDepsMode;
     pm?: PackageManager;
+    /** 显式目标子目录（相对仓库根）；提供时不自动回落到仓库根 */
     dir?: string;
+    /** 未显式指定 dir 时的候选子目录（如 appRoot）：该目录无 lockfile 且仓库根有 lockfile 时回落仓库根 */
+    fallbackDir?: string;
 }
 export interface SyncDepsResult {
     action: "cloned" | "installed" | "skipped";

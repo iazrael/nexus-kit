@@ -348,6 +348,19 @@ describe("worktree new", () => {
     expect(() => worktreeNew(failingEnv, { branch: "sync-fail" })).toThrow(/clone failed/);
     expect(existsSync(join(h.wtDir, "sync-fail"))).toBe(false);
     expect(git(h.main, "branch", "--list", "sync-fail")).toBe("");
+
+    // syncDeps 未显式指定 dir 且 appRoot 为子目录时透传 fallbackDir 供 monorepo 自动探测根锁文件
+    let capturedFallback: string | undefined;
+    const hMono = harness({ appRoot: "apps/web", syncDeps: {} });
+    const monoEnv: WorktreeEnv = {
+      ...hMono.env(),
+      syncDeps: (opts) => {
+        capturedFallback = opts.fallbackDir;
+        return { action: "cloned", pm: "pnpm", targetDir: opts.cwd };
+      },
+    };
+    worktreeNew(monoEnv, { branch: "sync-mono" });
+    expect(capturedFallback).toBe("apps/web");
   });
 
   it("共享项被 git 跟踪（工作树里已检出）时报错回滚，不覆盖", () => {

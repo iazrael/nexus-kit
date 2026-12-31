@@ -24,10 +24,12 @@ export interface DeployConfig {
 export interface WorktreeSyncDepsConfig {
     /** 显式指定包管理器；省略时按目标目录 lockfile 自动探测 */
     pm?: PackageManager;
-    /** 同步目标子目录（相对仓库根）；省略时默认为 appRoot（"." 时为仓库根） */
+    /** 显式同步目标子目录（相对仓库根，"." 表示仓库根）；省略时按 appRoot 优先、无 lockfile 时自动回落仓库根 */
     dir?: string;
 }
 export interface WorktreeConfig {
+    /** 应用根（与顶层 appRoot 同步，供 syncDeps 未显式指定 dir 时优先探测） */
+    appRoot?: string;
     /** 工作树父目录（相对主仓库根）；未配置默认 ".worktrees"；null = 主仓库同级的「<仓库目录名>-worktrees」 */
     dir: string | null;
     /** 主干分支：合入目标，也是新工作树的默认起点 */

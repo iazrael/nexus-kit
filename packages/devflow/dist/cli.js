@@ -14,7 +14,7 @@ import { changelogGate } from "./changelog/check-changelog.js";
 import { loadChangelogConfig, loadNexusConfig, loadNexusConfigAt } from "./config/config.js";
 import { auditDocs } from "./docs/docs-audit.js";
 import { installAgentHooks, installHooks, outdatedAgentHooks, outdatedHooks } from "./hooks/hooks.js";
-import { buildChildPath } from "./worktree/worktree-lib.js";
+import { buildChildEnv } from "./worktree/worktree-lib.js";
 function git(args, cwd) {
     return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}) });
 }
@@ -80,11 +80,10 @@ function noArgGate(cmd, rest) {
 }
 /** 子命令输出走 stderr：钩子模式下 stdout 只许输出工作树路径；同时把当前 nexus-devflow 所在 bin 目录前置到 PATH */
 function runToStderr(cmd, args, cwd) {
-    const childPath = buildChildPath(process.argv[1], process.env.PATH);
     execFileSync(cmd, args, {
         cwd,
         stdio: ["ignore", 2, 2],
-        env: childPath === undefined ? process.env : { ...process.env, PATH: childPath },
+        env: buildChildEnv(process.argv[1], process.env),
     });
 }
 function readStdinJsonSafe() {

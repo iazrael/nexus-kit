@@ -14,7 +14,7 @@ import { changelogGate } from "./changelog/check-changelog.ts";
 import { loadChangelogConfig, loadNexusConfig, loadNexusConfigAt } from "./config/config.ts";
 import { auditDocs } from "./docs/docs-audit.ts";
 import { installAgentHooks, installHooks, outdatedAgentHooks, outdatedHooks } from "./hooks/hooks.ts";
-import { buildChildPath } from "./worktree/worktree-lib.ts";
+import { buildChildEnv } from "./worktree/worktree-lib.ts";
 
 function git(args: string[], cwd?: string): string {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}) });
@@ -85,11 +85,10 @@ function noArgGate(cmd: string, rest: string[]): number | undefined {
 
 /** 子命令输出走 stderr：钩子模式下 stdout 只许输出工作树路径；同时把当前 nexus-devflow 所在 bin 目录前置到 PATH */
 function runToStderr(cmd: string, args: readonly string[], cwd: string): void {
-  const childPath = buildChildPath(process.argv[1], process.env.PATH);
   execFileSync(cmd, args, {
     cwd,
     stdio: ["ignore", 2, 2],
-    env: childPath === undefined ? process.env : { ...process.env, PATH: childPath },
+    env: buildChildEnv(process.argv[1], process.env),
   });
 }
 

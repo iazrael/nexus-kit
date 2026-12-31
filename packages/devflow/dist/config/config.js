@@ -141,13 +141,12 @@ function normalizeOptionalSubDir(raw) {
     const clean = raw.replace(/\/+$/, "");
     return clean === "" || clean === "." ? undefined : clean;
 }
-function parseSyncDeps(o, appRoot) {
+function parseSyncDeps(o) {
     const v = o.syncDeps;
     if (v === undefined || v === false)
         return null;
-    const normalizedAppRoot = normalizeOptionalSubDir(appRoot);
     if (v === true)
-        return normalizedAppRoot === undefined ? {} : { dir: normalizedAppRoot };
+        return {};
     if (!isObj(v)) {
         throw new Error('[nexus.config] worktree.syncDeps 必须是布尔值或对象（{ pm?: "npm" | "pnpm", dir?: string }）');
     }
@@ -168,12 +167,7 @@ function parseSyncDeps(o, appRoot) {
         if (typeof v.dir !== "string" || v.dir === "" || v.dir.startsWith("/") || v.dir.split("/").includes("..")) {
             throw new Error(`[nexus.config] worktree.syncDeps.dir 的 ${JSON.stringify(v.dir)} 必须是仓库内相对路径（不以 / 开头、不含 ..）`);
         }
-        const clean = normalizeOptionalSubDir(v.dir);
-        if (clean !== undefined)
-            out.dir = clean;
-    }
-    else if (normalizedAppRoot !== undefined) {
-        out.dir = normalizedAppRoot;
+        out.dir = normalizeOptionalSubDir(v.dir) ?? ".";
     }
     return out;
 }
@@ -200,8 +194,10 @@ function parseWorktreeConfig(raw, appRoot, defaultBase) {
         if (!share.includes(p))
             throw new Error(`[nexus.config] worktree.isolatable 的 ${p} 不在 worktree.share 里——只能隔离共享项`);
     }
-    const syncDeps = parseSyncDeps(wt, appRoot);
+    const normalizedAppRoot = normalizeOptionalSubDir(appRoot) ?? ".";
+    const syncDeps = parseSyncDeps(wt);
     return {
+        appRoot: normalizedAppRoot,
         dir: wt.dir === undefined ? ".worktrees" : wt.dir === null ? null : str(wt, "dir", "worktree"),
         base,
         portBase,

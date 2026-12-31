@@ -5,6 +5,9 @@
 
 ## [Unreleased]
 
+- 修复：`worktree.syncDeps` 未显式指定 `dir` 且 `appRoot` 为子目录时，若子目录无 lockfile 而仓库根有 lockfile，自动回落同步仓库根（兼容 workspace monorepo）；显式指定 `dir`（含 `"."`）时严格按指定目录执行。
+- 内部：抽离 `worktree-layout.ts`（`resolveRepoLayout` / `Layout`），消除 `worktree.ts` 与 `worktree-deps.ts` 的运行时循环依赖（`worktree.ts` 保留重导出兼容）；新增 `buildChildEnv` 并在 `cli.ts` `runToStderr` 与 `defaultSyncDepsDeps.runInstall` 复用，前置 CLI bin 目录到子进程 `PATH` 并兼容 Windows `Path` 键名。
+
 ## [0.19.0] - 2027-01-01
 
 - 破坏性：`worktree.postCreate` 缺省值从 `[["pnpm", "install", "--frozen-lockfile"]]` 改为 `[]`。迁移：需要建树自动同步依赖的宿主在 `nexus.config.json` 配置 `"worktree": { "syncDeps": true }`（推荐），或显式保留 `"postCreate"` 命令。

@@ -38,6 +38,7 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { WorktreeConfig } from "../config/config.ts";
 import { defaultSyncDepsDeps, syncWorktreeDeps, type SyncDepsOptions, type SyncDepsResult } from "./worktree-deps.ts";
+import { resolveRepoLayout, type Layout } from "./worktree-layout.ts";
 import { pidAlive, sleepMs } from "./worktree-procs.ts";
 import {
   branchOfWorktreeArg,
@@ -178,27 +179,7 @@ function statOrNull(path: string): Stats | null {
   }
 }
 
-/** 解析出的仓库布局：主仓库根、git 公共目录、工作树父目录 */
-export interface Layout {
-  mainRoot: string;
-  commonDir: string;
-  worktreesDir: string;
-}
-
-export function resolveRepoLayout(cwd: string, dir: string | null): Layout {
-  const commonDir = realpathSync(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-  let mainRoot = dirname(commonDir);
-  if (basename(commonDir) !== ".git") {
-    // 子模块的公共目录在父仓库内；core.worktree 相对于该公共目录定位主工作区。
-    const configuredRoot = git(cwd, "config", "--local", "--default", "", "--get", "core.worktree");
-    if (configuredRoot === "") throw new Error("[worktree] 缺少主工作区路径，拒绝操作其他仓库");
-    mainRoot = realpathSync(resolve(commonDir, configuredRoot));
-    const mainCommonDir = realpathSync(git(mainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-    if (mainCommonDir !== commonDir) throw new Error("[worktree] 无法确认主工作区：Git 公共目录不匹配，拒绝操作其他仓库");
-  }
-  const worktreesDir = dir === null ? resolve(mainRoot, "..", `${basename(mainRoot)}-worktrees`) : resolve(mainRoot, dir);
-  return { mainRoot, commonDir, worktreesDir };
-}
+export { resolveRepoLayout, type Layout };
 
 function layoutOf(env: WorktreeEnv): Layout {
   return resolveRepoLayout(env.cwd, env.config.dir);
@@ -353,14 +334,18 @@ function writeWorktreeEnvFile(env: WorktreeEnv, root: string, port: number, port
   }
 }
 
-function runSyncDeps(env: WorktreeEnv, cwd: string, mode: "post-create" | "post-merge", syncCfg: WorktreeConfig["syncDeps"]): void {
+function runSyncDeps(env: WorktreeEnv, cwd: string, mode: "post-create" | "post-merge", cfg: WorktreeConfig): void {
+  const syncCfg = cfg.syncDeps;
   if (syncCfg === null) return;
   const sync = env.syncDeps ?? ((opts: SyncDepsOptions) => syncWorktreeDeps(opts, defaultSyncDepsDeps(env.log)));
+  const appRoot = cfg.appRoot ?? ".";
+  const fallbackDir = syncCfg.dir === undefined && appRoot !== "." ? appRoot : undefined;
   sync({
     cwd,
     mode,
     ...(syncCfg.pm === undefined ? {} : { pm: syncCfg.pm }),
     ...(syncCfg.dir === undefined ? {} : { dir: syncCfg.dir }),
+    ...(fallbackDir === undefined ? {} : { fallbackDir }),
   });
 }
 
@@ -404,7 +389,7 @@ function createWorktree(
     env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），${portDesc}`);
     writeWorktreeEnvFile(env, root, port, ports);
     linkShares(env, layout, root, isolate);
-    runSyncDeps(env, root, "post-create", env.config.syncDeps);
+    runSyncDeps(env, root, "post-create", env.config);
     for (const [cmd, ...args] of env.config.postCreate) env.run(cmd!, args, root);
     warnMissingHooks(env, root);
     buildCodeGraph(env, layout, root);
@@ -675,7 +660,7 @@ export function worktreeMerge(env: WorktreeEnv, arg: string, opts: MergeOptions 
     if (mergedConfig.syncDeps !== null) {
       env.log("[worktree] 合入后验证：sync-deps post-merge");
       try {
-        runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig.syncDeps);
+        runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(

@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { defaultSyncDepsDeps, syncWorktreeDeps } from "./worktree-deps.js";
+import { resolveRepoLayout } from "./worktree-layout.js";
 import { pidAlive, sleepMs } from "./worktree-procs.js";
 import { branchOfWorktreeArg, classifyLeftovers, dirOfSymlinksOnly, formatEnvWorktree, formatMergeConflictNotice, isInside, isLockStale, mergeIntoBase, parseWorktreeList, pickPort, resolvePortMap, restoreAfterFailedMerge, worktreeDirName, } from "./worktree-lib.js";
 const PORT_FILE = "nexus-port";
@@ -106,22 +107,7 @@ function statOrNull(path) {
         throw error;
     }
 }
-export function resolveRepoLayout(cwd, dir) {
-    const commonDir = realpathSync(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-    let mainRoot = dirname(commonDir);
-    if (basename(commonDir) !== ".git") {
-        // 子模块的公共目录在父仓库内；core.worktree 相对于该公共目录定位主工作区。
-        const configuredRoot = git(cwd, "config", "--local", "--default", "", "--get", "core.worktree");
-        if (configuredRoot === "")
-            throw new Error("[worktree] 缺少主工作区路径，拒绝操作其他仓库");
-        mainRoot = realpathSync(resolve(commonDir, configuredRoot));
-        const mainCommonDir = realpathSync(git(mainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-        if (mainCommonDir !== commonDir)
-            throw new Error("[worktree] 无法确认主工作区：Git 公共目录不匹配，拒绝操作其他仓库");
-    }
-    const worktreesDir = dir === null ? resolve(mainRoot, "..", `${basename(mainRoot)}-worktrees`) : resolve(mainRoot, dir);
-    return { mainRoot, commonDir, worktreesDir };
-}
+export { resolveRepoLayout };
 function layoutOf(env) {
     return resolveRepoLayout(env.cwd, env.config.dir);
 }
@@ -265,15 +251,19 @@ function writeWorktreeEnvFile(env, root, port, ports) {
         env.log(`[worktree] ⚠ ${env.config.envFile} 未被 .gitignore 忽略，会让工作树出现未跟踪文件——把 ${env.config.envFile} 加入 .gitignore`);
     }
 }
-function runSyncDeps(env, cwd, mode, syncCfg) {
+function runSyncDeps(env, cwd, mode, cfg) {
+    const syncCfg = cfg.syncDeps;
     if (syncCfg === null)
         return;
     const sync = env.syncDeps ?? ((opts) => syncWorktreeDeps(opts, defaultSyncDepsDeps(env.log)));
+    const appRoot = cfg.appRoot ?? ".";
+    const fallbackDir = syncCfg.dir === undefined && appRoot !== "." ? appRoot : undefined;
     sync({
         cwd,
         mode,
         ...(syncCfg.pm === undefined ? {} : { pm: syncCfg.pm }),
         ...(syncCfg.dir === undefined ? {} : { dir: syncCfg.dir }),
+        ...(fallbackDir === undefined ? {} : { fallbackDir }),
     });
 }
 function createWorktree(env, layout, root, branch, from, isolate) {
@@ -313,7 +303,7 @@ function createWorktree(env, layout, root, branch, from, isolate) {
         env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），${portDesc}`);
         writeWorktreeEnvFile(env, root, port, ports);
         linkShares(env, layout, root, isolate);
-        runSyncDeps(env, root, "post-create", env.config.syncDeps);
+        runSyncDeps(env, root, "post-create", env.config);
         for (const [cmd, ...args] of env.config.postCreate)
             env.run(cmd, args, root);
         warnMissingHooks(env, root);
@@ -586,7 +576,7 @@ export function worktreeMerge(env, arg, opts = {}) {
         if (mergedConfig.syncDeps !== null) {
             env.log("[worktree] 合入后验证：sync-deps post-merge");
             try {
-                runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig.syncDeps);
+                runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig);
             }
             catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
