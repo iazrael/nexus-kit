@@ -14,7 +14,7 @@
   "scripts": {
     "build": "pnpm -r --filter './packages/*' build",
     "test": "NODE_ENV=test vitest run",
-    "test:coverage": "NODE_ENV=test vitest run --coverage && pnpm test:task",
+    "test:coverage": "NODE_ENV=test vitest run --coverage && pnpm test:task:coverage",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "format:check": "prettier --check .",
@@ -25,14 +25,15 @@
     "worktree:ls": "node packages/devflow/src/cli.ts worktree ls",
     "worktree:isolate": "node packages/devflow/src/cli.ts worktree isolate",
     "dist:check": "node scripts/check-dist-fresh.ts",
-    "check": "pnpm docs:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm test:task && pnpm dist:check && node scripts/check-boot-es5.ts && pnpm -F nexus-webapp-template test && pnpm -F nexus-webapp-template build",
+    "check": "node scripts/run-check.mjs",
     "e2e": "node scripts/e2e-upgrade.ts && node scripts/e2e-diagnostics.ts && node scripts/e2e-assets.ts && node scripts/e2e-audio.ts",
     "release": "nexus-devflow release",
     "release:lock": "nexus-devflow release --lock",
     "release:unlock": "nexus-devflow release --unlock",
     "init-app": "node scripts/init-app.ts",
     "install-cli": "node scripts/install-cli.ts",
-    "test:task": "pnpm -F @nexuskits/devflow build && c8 --include='packages/devflow/dist/task/**/*.js' --report-dir=coverage/task --reporter=text --reporter=json-summary --check-coverage --lines=80 --statements=80 --functions=80 --branches=80 node --test scripts/task-*.test.mjs"
+    "test:task": "pnpm -F @nexuskits/devflow build && node --test scripts/task-*.test.mjs",
+    "test:task:coverage": "pnpm -F @nexuskits/devflow build && c8 --include='packages/devflow/dist/task/**/*.js' --report-dir=coverage/task --reporter=text --reporter=json-summary --check-coverage --lines=80 --statements=80 --functions=80 --branches=80 node --test scripts/task-*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

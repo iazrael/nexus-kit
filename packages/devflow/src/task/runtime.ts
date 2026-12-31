@@ -1306,7 +1306,9 @@ function outputManifest(output: string) {
 async function stopGroup(pid: number | undefined) {
   if (!groupAlive(pid)) return;
   process.kill(-pid!, "SIGTERM");
-  const deadline = Date.now() + 5000;
+  const graceRaw = Number(process.env.NEXUS_TASK_TERM_GRACE_MS);
+  const graceMs = Number.isSafeInteger(graceRaw) && graceRaw >= 50 && graceRaw <= 60_000 ? graceRaw : 5000;
+  const deadline = Date.now() + graceMs;
   while (groupAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
   if (groupAlive(pid)) process.kill(-pid!, "SIGKILL");
   const killedDeadline = Date.now() + 1000;

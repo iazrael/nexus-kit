@@ -88,11 +88,20 @@ export function repo() {
   return realpathSync(root);
 }
 
+function testEnv(extra = {}) {
+  return {
+    ...process.env,
+    NEXUS_TASK_TERM_GRACE_MS: process.env.NEXUS_TASK_TERM_GRACE_MS ?? "600",
+    ...extra,
+  };
+}
+
 export function run(root, ...args) {
   return spawnSync(process.execPath, [cli, "task", ...args], {
     cwd: root,
     encoding: "utf8",
     timeout: 20_000,
+    env: testEnv(),
   });
 }
 
@@ -200,7 +209,7 @@ export function detachedScenario(root, scenario, ...args) {
     cwd: root,
     encoding: "utf8",
     timeout: 20_000,
-    env: { ...process.env, TASK_TEST_SCENARIO: scenario },
+    env: testEnv({ TASK_TEST_SCENARIO: scenario }),
   });
 }
 
@@ -252,7 +261,7 @@ export function deliveredWithDeletion(root, editSpec, change = (wt) => unlinkSyn
 export function asyncRun(root, scenario, ...args) {
   const child = spawn(process.execPath, [cli, "task", ...args], {
     cwd: root,
-    env: { ...process.env, TASK_TEST_SCENARIO: scenario },
+    env: testEnv({ TASK_TEST_SCENARIO: scenario }),
   });
   let stdout = "",
     stderr = "";

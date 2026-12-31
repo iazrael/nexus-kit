@@ -7,7 +7,7 @@
 
 - 优化：`nexus-devflow worktree sync-deps post-create` 在 macOS 上改为按顶层条目 8 路并发分片执行 APFS `cp -Rc` 克隆，大仓 `node_modules` 克隆耗时减半以上。
 - 优化：`worktree new` 在主仓存在 `.codegraph/codegraph.db` 时优先克隆 db 文件并跑 `codegraph sync -q` 增量同步（跳过 `daemon.*` 瞬态文件），失败自动清理并回落全量 `codegraph init -y`。
-- 内部：将 `scripts/task-integration.test.mjs` 拆分为 7 个按主题划分的并行测试文件并复用模板夹具仓库，大幅缩短 `pnpm test:task` 与 `pnpm check` 耗时。
+- 内部：将 `scripts/task-integration.test.mjs` 拆分为按主题均衡划分的并行测试文件并复用模板夹具仓库；新增并行检查入口 `scripts/run-check.mjs`，将 `c8` 覆盖率统计拆入 `pnpm test:task:coverage`，并为 `stopGroup` 增加 `NEXUS_TASK_TERM_GRACE_MS` 测试期宽限覆写，大幅缩短 `pnpm check` 耗时。
 
 ## [0.18.0] - 2026-12-31
 
