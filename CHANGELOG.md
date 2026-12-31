@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-01
+
 - 破坏性：`worktree.postCreate` 缺省值从 `[["pnpm", "install", "--frozen-lockfile"]]` 改为 `[]`。迁移：需要建树自动同步依赖的宿主在 `nexus.config.json` 配置 `"worktree": { "syncDeps": true }`（推荐），或显式保留 `"postCreate"` 命令。
 - 新增：`worktree.syncDeps` 配置项（默认 `false`；支持 `true` 或 `{ pm?: "npm" | "pnpm", dir?: string }`）。开启后 `worktree new` 在 `postCreate` 前、`worktree merge` 在重读主仓配置后的 `postMerge` 前进程内自动调用依赖同步（沿用 `env.log`，`hook-create` 模式下日志走 stderr 不污染 stdout）；开启且未显式配置 `postMerge` 时默认仅保留 `[["pnpm", "build"]]` 避免重复安装。
 - 修复：`nexus-devflow worktree` 执行 `postCreate` / `postMerge` 子命令时将当前 CLI 入口所在 bin 目录前置到子进程 `PATH`（去重），避免 Claude Code 钩子等非 `npm run` 场景找不到 `nexus-devflow`。
