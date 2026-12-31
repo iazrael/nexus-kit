@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-31
+
+- 修复：`nexus-devflow worktree sync-deps` 在 npm 回落安装时自动附加 `--include=dev --no-audit --no-fund --prefer-offline`，避免 `NODE_ENV=production` 环境下漏装 devDependencies 并复用本地离线缓存。
+
 ## [0.17.0] - 2026-12-31
 
 - 破坏性：`worktree new` 默认目录命名改为 `slug`（将分支名中的 `/` 转为 `-`，如 `feat/auth` → `.worktrees/feat-auth`），避免 `feat/auth` 与 `fix/auth` 撞名；任务树内部保持末段命名不受影响，`worktree rm` 同步支持传完整分支名。迁移：需要沿用旧目录命名习惯的宿主在 `nexus.config.json` 配置 `"worktree": { "dirNaming": "basename" }`。

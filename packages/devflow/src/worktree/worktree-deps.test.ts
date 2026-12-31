@@ -107,9 +107,17 @@ describe("syncWorktreeDeps", () => {
     });
     const r = syncWorktreeDeps({ cwd: wt, mode: "post-create" }, f.deps);
     expect(r.action).toBe("installed");
-    expect(f.installs).toEqual(["npm ci"]);
+    expect(f.installs).toEqual(["npm ci --include=dev --no-audit --no-fund --prefer-offline"]);
     expect(f.logs.some((l) => l.includes("回落"))).toBe(true);
     expect(readDepsStamp(join(wt, "node_modules"))?.pm).toBe("npm");
+  });
+
+  it("post-create：无 lockfile 且指定 --pm npm 时附加 --include=dev 与离线参数", () => {
+    const { wt } = makeRepoWithWorktree("README.md", "# empty\n");
+    const f = fakeDeps();
+    const r = syncWorktreeDeps({ cwd: wt, mode: "post-create", pm: "npm" }, f.deps);
+    expect(r.action).toBe("installed");
+    expect(f.installs).toEqual(["npm install --include=dev --no-audit --no-fund --prefer-offline"]);
   });
 
   it("post-create：非 macOS 或主仓 stamp Node ABI 不匹配时直接走包管理器安装", () => {

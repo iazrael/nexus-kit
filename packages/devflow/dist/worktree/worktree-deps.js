@@ -109,7 +109,9 @@ function writeStamp(nodeModulesDir, stamp) {
 function installArgs(pm, hasLock) {
     if (pm === "pnpm")
         return hasLock ? ["install", "--frozen-lockfile"] : ["install"];
-    return hasLock ? ["ci"] : ["install"];
+    return hasLock
+        ? ["ci", "--include=dev", "--no-audit", "--no-fund", "--prefer-offline"]
+        : ["install", "--include=dev", "--no-audit", "--no-fund", "--prefer-offline"];
 }
 function validateSubDir(dir) {
     if (dir === undefined || dir === "" || dir === ".")
