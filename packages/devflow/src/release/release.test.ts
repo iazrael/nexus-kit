@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INTERNAL_PREFIX, parseChangelogHistory, WIP_PREFIX } from "@nexus-kit/vite";
+import { INTERNAL_PREFIX, parseChangelogHistory, WIP_PREFIX } from "../changelog/changelog-parse.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseNexusConfig, type ReleaseConfig } from "../config/config.ts";
 import { installHooks } from "../hooks/hooks.ts";

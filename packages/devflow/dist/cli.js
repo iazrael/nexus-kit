@@ -271,7 +271,7 @@ async function releaseCmd(argv) {
         console.log(`[release] 发版执行人在自己的会话 export ${rel.TOKEN_ENV}=${lock.token}（落款与评审修复的合入凭此放行），随后 release --ack 认领此锁续跑。`);
         return 0;
     }
-    const { parseChangelogHistory, INTERNAL_PREFIX, WIP_PREFIX } = await import("@nexus-kit/vite");
+    const { parseChangelogHistory, INTERNAL_PREFIX, WIP_PREFIX } = await import("./changelog/changelog-parse.js");
     rel.runRelease({
         repoRoot: process.cwd(),
         appRoot: resolve(cfg.repoRoot, cfg.appRoot),
@@ -387,7 +387,7 @@ async function main(cmd, rest) {
             if (cfg.deploy === null)
                 throw new Error("[deploy] nexus.config.json 没有 deploy 段");
             const { runDeploy } = await import("./deploy/deploy.js");
-            const { assertInjectedBuild, readBundleCodes } = await import("@nexus-kit/vite");
+            const { assertInjectedBuild, readBundleCodes } = await import("./deploy/dist-fingerprint.js");
             runDeploy({ config: cfg.deploy, appRoot: resolve(cfg.repoRoot, cfg.appRoot) }, {
                 run: (c, args) => execFileSync(c, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }),
                 ssh: (remote) => execFileSync("ssh", ["-o", "ConnectTimeout=10", cfg.deploy.target, remote], {

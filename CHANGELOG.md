@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+- 内部：`@nexus-kit/devflow` 解耦 `@nexus-kit/vite`（包内独立维护 `changelog-parse` 与 `dist-fingerprint`），移除其 peerDependencies/devDependencies，成为零依赖独立 CLI 包；补充 `publishConfig`、`repository`、`homepage`、`bugs`、`engines`、`README.md` 与 `LICENSE` 以备发布到 npm。
+
 ## [0.17.1] - 2026-12-31
 
 - 修复：`nexus-devflow worktree sync-deps` 在 npm 回落安装时自动附加 `--include=dev --no-audit --no-fund --prefer-offline`，避免 `NODE_ENV=production` 环境下漏装 devDependencies 并复用本地离线缓存。

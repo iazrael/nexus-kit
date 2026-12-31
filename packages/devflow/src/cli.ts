@@ -279,7 +279,7 @@ async function releaseCmd(argv: string[]): Promise<number> {
     );
     return 0;
   }
-  const { parseChangelogHistory, INTERNAL_PREFIX, WIP_PREFIX } = await import("@nexus-kit/vite");
+  const { parseChangelogHistory, INTERNAL_PREFIX, WIP_PREFIX } = await import("./changelog/changelog-parse.ts");
   rel.runRelease(
     {
       repoRoot: process.cwd(),
@@ -405,7 +405,7 @@ async function main(cmd: string | undefined, rest: string[]): Promise<number> {
       const cfg = loadNexusConfig();
       if (cfg.deploy === null) throw new Error("[deploy] nexus.config.json 没有 deploy 段");
       const { runDeploy } = await import("./deploy/deploy.ts");
-      const { assertInjectedBuild, readBundleCodes } = await import("@nexus-kit/vite");
+      const { assertInjectedBuild, readBundleCodes } = await import("./deploy/dist-fingerprint.ts");
       runDeploy(
         { config: cfg.deploy, appRoot: resolve(cfg.repoRoot, cfg.appRoot) },
         {

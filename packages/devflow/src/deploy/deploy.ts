@@ -27,7 +27,7 @@ export interface DeployDeps {
   exists(path: string): boolean;
   /** dist/assets 下全部 JS 文本 */
   readBundleCodes(assetsDir: string): string[];
-  /** 断言 bundle 里有构建号字面量（@nexus-kit/vite assertInjectedBuild） */
+  /** 断言 bundle 里有构建号字面量（dist-fingerprint assertInjectedBuild） */
   assertInjectedBuild(codes: readonly string[], build: number): void;
 }
 
