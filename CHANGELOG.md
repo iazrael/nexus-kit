@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+- 优化：`nexus-devflow worktree sync-deps post-create` 在 macOS 上改为按顶层条目 8 路并发分片执行 APFS `cp -Rc` 克隆，大仓 `node_modules` 克隆耗时减半以上。
+- 优化：`worktree new` 在主仓存在 `.codegraph/codegraph.db` 时优先克隆 db 文件并跑 `codegraph sync -q` 增量同步（跳过 `daemon.*` 瞬态文件），失败自动清理并回落全量 `codegraph init -y`。
+- 内部：将 `scripts/task-integration.test.mjs` 拆分为 7 个按主题划分的并行测试文件并复用模板夹具仓库，大幅缩短 `pnpm test:task` 与 `pnpm check` 耗时。
+
 ## [0.18.0] - 2026-12-31
 
 - 破坏性：全部 5 个 npm 包 scope 从 `@nexus-kit/*` 改为 `@nexuskits/*`（`@nexuskits/pwa`、`@nexuskits/pwa-react`、`@nexuskits/runtime`、`@nexuskits/vite`、`@nexuskits/devflow`），正式发布到 npm；`pwa-react` 与 `vite` 的 `@nexuskits/pwa` peer 下限同步升至 `>=0.18.0`。迁移：将宿主 `package.json` 依赖改写为 `"@nexuskits/<包>": "0.18.0"`，代码与配置中的 import 前缀从 `@nexus-kit/` 批量替换为 `@nexuskits/` 后重新安装并跑 `pnpm check`。

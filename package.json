@@ -32,7 +32,7 @@
     "release:unlock": "nexus-devflow release --unlock",
     "init-app": "node scripts/init-app.ts",
     "install-cli": "node scripts/install-cli.ts",
-    "test:task": "pnpm -F @nexuskits/devflow build && c8 --include='packages/devflow/dist/task/**/*.js' --report-dir=coverage/task --reporter=text --reporter=json-summary --check-coverage --lines=80 --statements=80 --functions=80 --branches=80 node --test scripts/task-integration.test.mjs scripts/task-watch.test.mjs scripts/task-notify.test.mjs"
+    "test:task": "pnpm -F @nexuskits/devflow build && c8 --include='packages/devflow/dist/task/**/*.js' --report-dir=coverage/task --reporter=text --reporter=json-summary --check-coverage --lines=80 --statements=80 --functions=80 --branches=80 node --test scripts/task-*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

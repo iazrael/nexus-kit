@@ -1,12 +1,26 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  cloneDirApfs,
   computeDepsStamp,
   DEPS_STAMP_FILE,
   detectPackageManager,
+  partitionEntries,
   readDepsStamp,
   syncWorktreeDeps,
   type SyncDepsDeps,
@@ -159,5 +173,37 @@ describe("syncWorktreeDeps", () => {
     expect(r.targetDir).toBe(join(wt, "server"));
     expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "../escape" }, f.deps)).toThrow(/相对路径/);
     expect(() => syncWorktreeDeps({ cwd: wt, mode: "post-create", dir: "missing" }, f.deps)).toThrow(/不存在/);
+  });
+});
+
+describe("partitionEntries & cloneDirApfs", () => {
+  it("按并发数均匀轮询分桶并处理边界情况", () => {
+    expect(partitionEntries([], 8)).toEqual([]);
+    expect(partitionEntries(["a", "b"], 8)).toEqual([["a"], ["b"]]);
+    expect(partitionEntries(["a", "b", "c", "d", "e"], 2)).toEqual([
+      ["a", "c", "e"],
+      ["b", "d"],
+    ]);
+    expect(partitionEntries(["a", "b", "c"], 1)).toEqual([["a", "b", "c"]]);
+  });
+
+  it.skipIf(process.platform !== "darwin")("macOS 并发分片克隆保留嵌套目录、隐藏文件与软链", () => {
+    const base = mkdtempSync(join(tmpdir(), "nexus-apfs-"));
+    dirs.push(base);
+    const src = join(base, "src");
+    const dest = join(base, "dest");
+    mkdirSync(join(src, "@scope/pkg"), { recursive: true });
+    mkdirSync(join(src, ".bin"), { recursive: true });
+    writeFileSync(join(src, "@scope/pkg/index.js"), "export const ok = 1;\n");
+    writeFileSync(join(src, ".hidden"), "secret=1\n");
+    writeFileSync(join(src, "plain.txt"), "hello\n");
+    symlinkSync("../@scope/pkg/index.js", join(src, ".bin/tool"));
+
+    cloneDirApfs(src, dest, 4);
+    expect(readFileSync(join(dest, "@scope/pkg/index.js"), "utf8")).toBe("export const ok = 1;\n");
+    expect(readFileSync(join(dest, ".hidden"), "utf8")).toBe("secret=1\n");
+    expect(readFileSync(join(dest, "plain.txt"), "utf8")).toBe("hello\n");
+    expect(lstatSync(join(dest, ".bin/tool")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(dest, ".bin/tool"))).toBe("../@scope/pkg/index.js");
   });
 });
