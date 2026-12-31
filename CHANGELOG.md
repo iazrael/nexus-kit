@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2027-01-01
+
 - 修复：`worktree.syncDeps` 未显式指定 `dir` 且 `appRoot` 为子目录时，若子目录无 lockfile 而仓库根有 lockfile，自动回落同步仓库根（兼容 workspace monorepo）；显式指定 `dir`（含 `"."`）时严格按指定目录执行。
 - 内部：抽离 `worktree-layout.ts`（`resolveRepoLayout` / `Layout`），消除 `worktree.ts` 与 `worktree-deps.ts` 的运行时循环依赖（`worktree.ts` 保留重导出兼容）；新增 `buildChildEnv` 并在 `cli.ts` `runToStderr` 与 `defaultSyncDepsDeps.runInstall` 复用，前置 CLI bin 目录到子进程 `PATH` 并兼容 Windows `Path` 键名。
 
