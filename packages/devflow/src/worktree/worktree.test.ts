@@ -571,21 +571,22 @@ describe("worktree merge", () => {
 
     // 合入前开启 syncDeps、合入的新配置关闭时应跳过同步
     const hOff = harness({ syncDeps: { pm: "npm" } });
-    let syncCalled = false;
+    let syncCalls = 0;
     const offEnv: WorktreeEnv = {
       ...hOff.env(),
       syncDeps: () => {
-        syncCalled = true;
+        syncCalls += 1;
         return { action: "skipped", pm: "npm", targetDir: hOff.main };
       },
     };
     const { root: offRoot } = worktreeNew(offEnv, { branch: "sync-merge-off" });
-    syncCalled = false;
+    expect(syncCalls).toBe(1);
+    syncCalls = 0;
     writeFileSync(join(offRoot, "nexus.config.json"), JSON.stringify({ worktree: { syncDeps: false, postMerge: [["verify-off"]] } }));
     git(offRoot, "add", "-A");
     git(offRoot, "commit", "-q", "-m", "关闭合入后同步依赖");
     worktreeMerge(offEnv, "sync-merge-off");
-    expect(syncCalled).toBe(false);
+    expect(syncCalls).toBe(0);
     expect(hOff.runs.at(-1)).toEqual({ line: "verify-off", cwd: hOff.main });
   });
 
