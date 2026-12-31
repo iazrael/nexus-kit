@@ -2,7 +2,7 @@
  * 从模板生成新应用：pnpm init-app <目标目录> [--name <包名>] [--title <应用名>] [--app-id <缓存前缀>]
  *
  * - 拷贝 templates/webapp（不带 node_modules/dist/构建计数器）到目标目录；
- * - kit 包的 workspace:* 依赖改写为 git 依赖并钉到当前 kit 版本 tag；
+ * - kit 包的 workspace:* 依赖改写为当前版本的 npm 精确依赖；
  * - 替换包名、应用名、缓存前缀；目标目录已存在且非空即拒绝（不覆盖任何东西）。
  * 生成后按打印的下一步执行：git init、pnpm install、填 nexus.config.json 的 deploy 段。
  */
@@ -10,7 +10,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "no
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { installAgentHooks, installHooks } from "../packages/devflow/src/hooks/hooks.ts";
-import { kitPackageNames, rewriteKitDeps, KIT_REPO } from "./init-app-lib.ts";
+import { kitPackageNames, rewriteKitDeps } from "./init-app-lib.ts";
 
 const KIT = resolve(import.meta.dirname, "..");
 const TEMPLATE = join(KIT, "templates/webapp");
@@ -70,7 +70,7 @@ replaceIn("CLAUDE.md", [["Nexus App", title]]);
 installHooks(dest, () => {});
 installAgentHooks(dest);
 
-console.log(`[init-app] 已生成 ${dest}（kit v${kitVersion}，依赖来自 ${KIT_REPO}）
+console.log(`[init-app] 已生成 ${dest}（@nexuskits/* @ ${kitVersion}）
 下一步：
   cd ${target}
   git init -b main && pnpm install && pnpm hooks

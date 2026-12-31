@@ -8,7 +8,7 @@
  * 保存段同样不许把用户锁住：保存有超时（超时按失败处理），保存期间「稍后」可点——
  * 点了就取消本次升级，保存落地后也不再开跑。
  */
-import { type CheckResult, type PwaController, type PwaSnapshot, type UpgradeFailReason } from "@nexus-kit/pwa";
+import { type CheckResult, type PwaController, type PwaSnapshot, type UpgradeFailReason } from "@nexuskits/pwa";
 /** 升级前保存的默认等待上限 */
 export declare const DEFAULT_SAVE_TIMEOUT_MS = 5000;
 /** 宿主可见的失败原因：升级状态机的三种卡死 + 保存失败 */

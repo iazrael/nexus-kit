@@ -1,7 +1,7 @@
 /**
  * CHANGELOG.md 解析纯逻辑（供 release 子命令核对落款小节）。
  *
- * 与 @nexus-kit/vite 的 changelog.ts 保持同口径但独立维护，避免 @nexus-kit/devflow
+ * 与 @nexuskits/vite 的 changelog.ts 保持同口径但独立维护，避免 @nexuskits/devflow
  * 为几十行纯字符串解析依赖前端构建包。
  */
 /** 内部条目前缀：以此开头的条目不作为对外变更 */

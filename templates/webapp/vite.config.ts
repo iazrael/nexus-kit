@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { bootGuardScript } from "@nexus-kit/runtime/boot";
-import { nexusPwa } from "@nexus-kit/vite";
+import { bootGuardScript } from "@nexuskits/runtime/boot";
+import { nexusPwa } from "@nexuskits/vite";
 import { defineConfig } from "vite";
 import { APP_ID, APP_NAME, RUNTIME_PARTITIONS } from "./pwa.config.ts";
 
@@ -9,7 +9,7 @@ export default defineConfig(({ command }) => ({
   server: { host: "0.0.0.0", allowedHosts: true },
   plugins: [
     // 主包加载失败兜底：主包没加载上时 runtime 也没加载上，只能靠注入 <head> 的内联脚本（赶在主包之前执行）。
-    // 脚本由 @nexus-kit/runtime/boot 生成，与 runtime 里的「重新加载到最新版」同一份源码；主包一启动
+    // 脚本由 @nexuskits/runtime/boot 生成，与 runtime 里的「重新加载到最新版」同一份源码；主包一启动
     // （src/observe.ts 调 markBooted）它就退出。开了 CSP 的部署要给这段内联脚本放行（hash 或 nonce）
     {
       name: "nexus-boot-guard",

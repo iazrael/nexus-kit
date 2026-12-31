@@ -21,7 +21,7 @@ import { DEFAULT_DOMAINS, LogRing, mergeByTime, trimForPersist, type DomainSpec,
 export type { DomainSpec, LogEntry, LogLevel, StorageLike };
 export { formatTime, scrubUrl, scrubUrlsInText };
 
-/** 与 @nexus-kit/pwa 的 PwaLogger 同形：可直接作为 createPwaController 的 logger 传入 */
+/** 与 @nexuskits/pwa 的 PwaLogger 同形：可直接作为 createPwaController 的 logger 传入 */
 export interface Logger {
   debug(message: string, data?: unknown): void;
   info(message: string, data?: unknown): void;

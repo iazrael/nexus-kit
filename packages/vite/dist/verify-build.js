@@ -16,7 +16,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
-import { releaseNotesDigest } from "@nexus-kit/pwa/version-check";
+import { releaseNotesDigest } from "@nexuskits/pwa/version-check";
 import { assertInjectedBuild, readBundleCodes } from "./dist-fingerprint.js";
 import { parseChangelogHistory } from "./changelog.js";
 import { cleanupScriptFileName, computePartitionFingerprints, definePartitions, runtimeCacheNames, } from "./runtime-cache.js";

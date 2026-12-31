@@ -1,10 +1,22 @@
 {
-  "name": "@nexus-kit/pwa",
-  "version": "0.17.1",
+  "name": "@nexuskits/pwa",
+  "version": "0.18.0",
   "license": "MIT",
   "description": "PWA 运行时：SW 注册、更新检测、升级状态机、版本比对、安装引导、离线补缓存",
   "type": "module",
   "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iazrael/nexus-kit.git",
+    "directory": "packages/pwa"
+  },
+  "homepage": "https://github.com/iazrael/nexus-kit#readme",
+  "bugs": {
+    "url": "https://github.com/iazrael/nexus-kit/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

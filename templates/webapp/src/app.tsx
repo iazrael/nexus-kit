@@ -1,4 +1,4 @@
-import { usePwaUpdate } from "@nexus-kit/pwa-react";
+import { usePwaUpdate } from "@nexuskits/pwa-react";
 import { useEffect, useState } from "react";
 import { APP_BUILD, APP_VERSION } from "./build-info.ts";
 import { InstallGuide } from "./components/InstallGuide.tsx";

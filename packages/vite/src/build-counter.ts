@@ -1,7 +1,7 @@
 /**
  * 构建计数器（默认 <应用根>/.build-number）的读与原子递增。
  *
- * 计数器不入 git：真身在主仓库，工作树挂软链共享（@nexus-kit/devflow worktree）；
+ * 计数器不入 git：真身在主仓库，工作树挂软链共享（@nexuskits/devflow worktree）；
  * 每次构建（vite build，含日常验证构建）都递增——它就是「第几次构建」，与产品
  * 版本（package.json，release 人工进位）完全解耦。升级检测链只依赖它单调递增，
  * 测试构建消耗号段留下的洞无影响。

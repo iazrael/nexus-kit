@@ -48,7 +48,7 @@ export interface PendingUpdate {
 }
 
 /**
- * 一版对外条目的内容指纹（FNV-1a 32 位，8 位十六进制）：构建期（@nexus-kit/vite 注入本地）
+ * 一版对外条目的内容指纹（FNV-1a 32 位，8 位十六进制）：构建期（@nexuskits/vite 注入本地）
  * 与运行时（远端 version.json 同版本条目）同一函数，比对同版本重发时条目变没变。
  * 非安全用途，只需稳定与区分度。
  */

@@ -5,7 +5,12 @@
 
 ## [Unreleased]
 
-- 内部：`@nexus-kit/devflow` 解耦 `@nexus-kit/vite`（包内独立维护 `changelog-parse` 与 `dist-fingerprint`），移除其 peerDependencies/devDependencies，成为零依赖独立 CLI 包；补充 `publishConfig`、`repository`、`homepage`、`bugs`、`engines`、`README.md` 与 `LICENSE` 以备发布到 npm。
+## [0.18.0] - 2026-12-31
+
+- 破坏性：全部 5 个 npm 包 scope 从 `@nexus-kit/*` 改为 `@nexuskits/*`（`@nexuskits/pwa`、`@nexuskits/pwa-react`、`@nexuskits/runtime`、`@nexuskits/vite`、`@nexuskits/devflow`），正式发布到 npm；`pwa-react` 与 `vite` 的 `@nexuskits/pwa` peer 下限同步升至 `>=0.18.0`。迁移：将宿主 `package.json` 依赖改写为 `"@nexuskits/<包>": "0.18.0"`，代码与配置中的 import 前缀从 `@nexus-kit/` 批量替换为 `@nexuskits/` 后重新安装并跑 `pnpm check`。
+- 变更：`pnpm init-app` 生成新项目时不再写入 git 子目录依赖，改为写入当前版本的 npm 精确依赖（如 `"@nexuskits/pwa": "0.18.0"`）。
+- 内部：为 `pwa`、`pwa-react`、`runtime`、`vite` 四个包补齐 `publishConfig`（`access: "public"`）、`repository`、`homepage`、`bugs`、`README.md`、`LICENSE`（`vite` 补 `engines.node >=20`），与 `devflow` 一致。
+- 内部：`@nexuskits/devflow` 解耦 `@nexuskits/vite`（包内独立维护 `changelog-parse` 与 `dist-fingerprint`），移除其 peerDependencies/devDependencies，成为零依赖独立 CLI 包；补充 `publishConfig`、`repository`、`homepage`、`bugs`、`engines`、`README.md` 与 `LICENSE`。
 
 ## [0.17.1] - 2026-12-31
 

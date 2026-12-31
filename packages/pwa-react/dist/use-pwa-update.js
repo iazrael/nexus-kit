@@ -8,7 +8,7 @@
  * 保存段同样不许把用户锁住：保存有超时（超时按失败处理），保存期间「稍后」可点——
  * 点了就取消本次升级，保存落地后也不再开跑。
  */
-import { createUpgradeGate } from "@nexus-kit/pwa";
+import { createUpgradeGate } from "@nexuskits/pwa";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 /** 升级前保存的默认等待上限 */
 export const DEFAULT_SAVE_TIMEOUT_MS = 5000;

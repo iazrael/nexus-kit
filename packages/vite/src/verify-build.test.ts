@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { releaseNotesDigest } from "@nexus-kit/pwa/version-check";
+import { releaseNotesDigest } from "@nexuskits/pwa/version-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupScriptFileName, computePartitionFingerprints, definePartitions, runtimeCacheNames } from "./runtime-cache.ts";
 import { parseHtmlRefs, parsePrecacheUrls, verifyPwaBuild, type VerifyBuildOptions } from "./verify-build.ts";

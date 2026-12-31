@@ -6,8 +6,8 @@
  * **不读此刻共享的 .build-number**：计数器是全工作树软链共享的，并行线会在「构建完
  * → 校验/部署」的空当把它推走，拿它比产物必然误报；而且它对「改完代码忘了重新构建」
  * 本来就没有证明力（不构建计数器不动，等值照样放行）。
- * 与 @nexus-kit/vite 的 dist-fingerprint.ts 保持同口径但独立维护，避免
- * @nexus-kit/devflow 为 38 行 fs 校验依赖前端构建包。
+ * 与 @nexuskits/vite 的 dist-fingerprint.ts 保持同口径但独立维护，避免
+ * @nexuskits/devflow 为 38 行 fs 校验依赖前端构建包。
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

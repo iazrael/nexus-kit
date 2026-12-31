@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { releaseNotesDigest } from "@nexus-kit/pwa/version-check";
+import { releaseNotesDigest } from "@nexuskits/pwa/version-check";
 import type { Plugin } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

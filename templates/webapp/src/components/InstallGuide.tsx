@@ -4,7 +4,7 @@
  *   并提供导出/导入，且尽量在首次使用早期引导，别等用户攒下数据之后。
  * - 微信/QQ 内置浏览器里没有「添加到主屏幕」，先引导跳到系统浏览器。
  */
-import { useInstallPrompt } from "@nexus-kit/pwa-react";
+import { useInstallPrompt } from "@nexuskits/pwa-react";
 import { APP_VERSION } from "../build-info.ts";
 
 const IOS_STEPS = {

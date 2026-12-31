@@ -19,7 +19,7 @@ export const CLAUDE_SETTINGS_PATH = ".claude/settings.json";
  * git 在工作树根目录执行 pre-commit，所以相对路径 node_modules/.bin 指的是本树的依赖。
  */
 export const PRE_COMMIT = `#!/bin/sh
-# 主仓保护 + CHANGELOG precommit 门禁（@nexus-kit/devflow）。纯重构/文档/测试可 git commit --no-verify 跳过。
+# 主仓保护 + CHANGELOG precommit 门禁（@nexuskits/devflow）。纯重构/文档/测试可 git commit --no-verify 跳过。
 # 先用项目依赖里的 nexus-devflow，没有再用 PATH 上的全局命令。
 run_devflow() {
   if [ -x node_modules/.bin/nexus-devflow ]; then node_modules/.bin/nexus-devflow "$@"; return $?; fi
@@ -37,7 +37,7 @@ run_devflow check-changelog
  * （fail-open）。只用 sh + sed，钩子在每次引用变更时都跑，不起 node。
  */
 export const REFERENCE_TRANSACTION = String.raw`#!/bin/sh
-# 发版锁硬闸（@nexus-kit/devflow）：nexus-devflow release 链中或 release --lock 之后冻结主干，
+# 发版锁硬闸（@nexuskits/devflow）：nexus-devflow release 链中或 release --lock 之后冻结主干，
 # 发版执行人凭 ${TOKEN_ENV} 放行。确认是残留锁可 nexus-devflow release --unlock。
 [ "$1" = "prepared" ] || exit 0
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0

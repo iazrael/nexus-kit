@@ -19,7 +19,7 @@ import { formatTime, scrubUrl, scrubUrlsInText, type StorageLike } from "../util
 import { type DomainSpec, type LogEntry, type LogLevel } from "./ring.ts";
 export type { DomainSpec, LogEntry, LogLevel, StorageLike };
 export { formatTime, scrubUrl, scrubUrlsInText };
-/** 与 @nexus-kit/pwa 的 PwaLogger 同形：可直接作为 createPwaController 的 logger 传入 */
+/** 与 @nexuskits/pwa 的 PwaLogger 同形：可直接作为 createPwaController 的 logger 传入 */
 export interface Logger {
     debug(message: string, data?: unknown): void;
     info(message: string, data?: unknown): void;

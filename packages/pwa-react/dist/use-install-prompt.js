@@ -6,7 +6,7 @@
  * - 何时自动弹 iOS 引导由宿主决定（在用户完成一次有价值的操作之后调 openIosGuide），
  *   本 hook 不自作主张打扰。
  */
-import { iosBrowser, isIOS, isStandalone } from "@nexus-kit/pwa";
+import { iosBrowser, isIOS, isStandalone } from "@nexuskits/pwa";
 import { useCallback, useEffect, useState } from "react";
 function readStandalone() {
     if (typeof window === "undefined")

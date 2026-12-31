@@ -1,10 +1,22 @@
 {
-  "name": "@nexus-kit/pwa-react",
-  "version": "0.17.1",
+  "name": "@nexuskits/pwa-react",
+  "version": "0.18.0",
   "license": "MIT",
   "description": "PWA 的 React 绑定：usePwaUpdate（快照订阅 + 带重入闸的确认升级）、useInstallPrompt（安装引导）",
   "type": "module",
   "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iazrael/nexus-kit.git",
+    "directory": "packages/pwa-react"
+  },
+  "homepage": "https://github.com/iazrael/nexus-kit#readme",
+  "bugs": {
+    "url": "https://github.com/iazrael/nexus-kit/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -19,11 +31,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@nexus-kit/pwa": ">=0.1.0",
+    "@nexuskits/pwa": ">=0.18.0",
     "react": ">=19"
   },
   "devDependencies": {
-    "@nexus-kit/pwa": "workspace:*",
+    "@nexuskits/pwa": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",
     "happy-dom": "^18.0.1",

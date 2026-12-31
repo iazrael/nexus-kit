@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { PwaController, PwaSnapshot, UpgradeHandlers } from "@nexus-kit/pwa";
+import type { PwaController, PwaSnapshot, UpgradeHandlers } from "@nexuskits/pwa";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UpdateDialog } from "./UpdateDialog.tsx";

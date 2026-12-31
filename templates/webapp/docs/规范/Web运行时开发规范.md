@@ -51,7 +51,7 @@
 
 20. 首屏关键路径只放首屏第一眼要用的东西；SW 注册推到空闲期（`startWhenIdle`），其余预取排在首屏之后。
 21. 批量下载限并发并行，禁止 `for (…) await load(…)` 串行——高延迟链路上等于「请求数 × 单次延迟」。用
-    `@nexus-kit/runtime/assets` 的 `mapLimit` 或加载调度器；首屏要先出来的资源挂关键闸门（`loader.hold`），不急的排低档位。
+    `@nexuskits/runtime/assets` 的 `mapLimit` 或加载调度器；首屏要先出来的资源挂关键闸门（`loader.hold`），不急的排低档位。
 22. 同一份资源禁止下载两次：图片经 `createImageCache`，其他资源经加载调度器按 URL 去重。每次成功的 `acquire` 都要有
     对应的 `release`，否则这张图永远不会被淘汰。
 23. 任何等待（资源、网络、保存）都必须有超时放行，绝不能把用户关在门外。
@@ -59,7 +59,7 @@
 
 ## 8. 音频
 
-25. 声音一律经 `@nexus-kit/runtime/audio`：全应用一个引擎宿主（`createAudioHost`），不另建 AudioContext；`unlock()` 在
+25. 声音一律经 `@nexuskits/runtime/audio`：全应用一个引擎宿主（`createAudioHost`），不另建 AudioContext；`unlock()` 在
     用户手势的回调里同步调用。解锁前的播放请求按类处理：背景音乐记下意图、解锁后补播，音效直接丢弃（样本播放器已实现）。
 26. 后台挂起音频：引擎宿主开 `suspendWhenHidden`。回前台恢复（含 iOS 的 interrupted 与 statechange 兜底）、恢复无效时重建
     AudioContext（有上限、进诊断日志）由引擎宿主负责；自己接振荡器的模块订阅 `onRebuild`，在新 context 上重建节点。
@@ -85,6 +85,6 @@
 
 ## 变更记录
 
-- 2026-10-14 首屏与加载、音频改为经 `@nexus-kit/runtime` 的 `/assets`、`/audio` 落实；新增性能指标一条（nexus-kit 0.6.0）。
+- 2026-10-14 首屏与加载、音频改为经 `@nexuskits/runtime` 的 `/assets`、`/audio` 落实；新增性能指标一条（nexus-kit 0.6.0）。
 - 2026-10-14 新增「日志与诊断」四条（nexus-kit 0.4.0）。
 - 2026-10-13 建篇（nexus-kit 模板通用版，取自 旧项目A 运行时规范与离线升级、旧项目B音频与 PWA 实践）。

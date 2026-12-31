@@ -1,4 +1,4 @@
-# @nexus-kit/devflow
+# @nexuskits/devflow
 
 `nexus-devflow` 工程流程 CLI，零运行时依赖，可独立安装使用。
 
@@ -7,17 +7,17 @@
 项目内（推荐，可锁定版本）：
 
 ```bash
-pnpm add -D @nexus-kit/devflow
+pnpm add -D @nexuskits/devflow
 # 或 npm
-npm i -D @nexus-kit/devflow
+npm i -D @nexuskits/devflow
 ```
 
 本机全局：
 
 ```bash
-npm i -g @nexus-kit/devflow
+npm i -g @nexuskits/devflow
 # 或 pnpm
-pnpm add -g @nexus-kit/devflow
+pnpm add -g @nexuskits/devflow
 ```
 
 要求 Node.js `>=20`。

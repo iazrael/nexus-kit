@@ -24,16 +24,16 @@
     "release:unlock": "nexus-devflow release --unlock"
   },
   "dependencies": {
-    "@nexus-kit/pwa": "workspace:*",
-    "@nexus-kit/pwa-react": "workspace:*",
-    "@nexus-kit/runtime": "workspace:*",
+    "@nexuskits/pwa": "workspace:*",
+    "@nexuskits/pwa-react": "workspace:*",
+    "@nexuskits/runtime": "workspace:*",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@nexus-kit/devflow": "workspace:*",
-    "@nexus-kit/vite": "workspace:*",
+    "@nexuskits/devflow": "workspace:*",
+    "@nexuskits/vite": "workspace:*",
     "@tailwindcss/vite": "^4.2.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.0.0",

@@ -1,5 +1,5 @@
 /** 构建后门禁（pnpm build 第二步）：PWA 壳、升级链合同、预算。预算是回归闸，调数要和交付说明一起走 */
-import { verifyPwaBuild } from "@nexus-kit/vite";
+import { verifyPwaBuild } from "@nexuskits/vite";
 import { APP_ID, APP_NAME, RUNTIME_PARTITIONS } from "../pwa.config.ts";
 
 const report = verifyPwaBuild({

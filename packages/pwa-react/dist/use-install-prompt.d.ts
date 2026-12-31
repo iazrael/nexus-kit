@@ -6,7 +6,7 @@
  * - 何时自动弹 iOS 引导由宿主决定（在用户完成一次有价值的操作之后调 openIosGuide），
  *   本 hook 不自作主张打扰。
  */
-import { type IosBrowser } from "@nexus-kit/pwa";
+import { type IosBrowser } from "@nexuskits/pwa";
 export interface UseInstallPromptOptions {
     /** 当前应用版本（iOS 引导「本版本已关闭」的记忆键值） */
     version: string;

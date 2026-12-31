@@ -58,7 +58,7 @@ importers:
 
   packages/pwa-react:
     devDependencies:
-      '@nexus-kit/pwa':
+      '@nexuskits/pwa':
         specifier: workspace:*
         version: link:../pwa
       '@testing-library/react':
@@ -85,7 +85,7 @@ importers:
 
   packages/vite:
     devDependencies:
-      '@nexus-kit/pwa':
+      '@nexuskits/pwa':
         specifier: workspace:*
         version: link:../pwa
       vite:
@@ -97,13 +97,13 @@ importers:
 
   templates/webapp:
     dependencies:
-      '@nexus-kit/pwa':
+      '@nexuskits/pwa':
         specifier: workspace:*
         version: link:../../packages/pwa
-      '@nexus-kit/pwa-react':
+      '@nexuskits/pwa-react':
         specifier: workspace:*
         version: link:../../packages/pwa-react
-      '@nexus-kit/runtime':
+      '@nexuskits/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       react:
@@ -116,10 +116,10 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.12.0(jiti@2.7.0))
-      '@nexus-kit/devflow':
+      '@nexuskits/devflow':
         specifier: workspace:*
         version: link:../../packages/devflow
-      '@nexus-kit/vite':
+      '@nexuskits/vite':
         specifier: workspace:*
         version: link:../../packages/vite
       '@tailwindcss/vite':

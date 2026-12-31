@@ -1,5 +1,5 @@
 /**
- * 日志、异常退出取证与白屏兜底（@nexus-kit/runtime）：整个应用一个日志 store，main.tsx 第一行导入本模块，
+ * 日志、异常退出取证与白屏兜底（@nexuskits/runtime）：整个应用一个日志 store，main.tsx 第一行导入本模块，
  * 好让取证、异常捕获与白屏兜底赶在其他模块之前装好——之后入口代码抛错、动态导入失败、界面渲染崩溃都会被兜住
  * （静态导入的模块本身加载失败时整个模块图都不执行，兜不住）。
  * 各模块用 `logs.log("模块名")` 取命名 logger。版本号连点 5 次打开诊断面板（app.tsx）；应用起不来或界面
@@ -13,10 +13,10 @@ import {
   prefersShare,
   startForensics,
   type PanelTexts,
-} from "@nexus-kit/runtime/lifecycle";
-import { markBooted } from "@nexus-kit/runtime/boot";
-import { createLogStore, defaultEnvLines, truncateExport } from "@nexus-kit/runtime/log";
-import { createPerf } from "@nexus-kit/runtime/perf";
+} from "@nexuskits/runtime/lifecycle";
+import { markBooted } from "@nexuskits/runtime/boot";
+import { createLogStore, defaultEnvLines, truncateExport } from "@nexuskits/runtime/log";
+import { createPerf } from "@nexuskits/runtime/perf";
 import { APP_ID } from "../pwa.config.ts";
 import { APP_BUILD, APP_VERSION } from "./build-info.ts";
 

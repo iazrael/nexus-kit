@@ -1,6 +1,6 @@
 /**
  * PWA 控制器（机制见 docs/架构算法/离线与升级.md §4/§6）：SW 注册、更新检测、升级
- * 执行与可观察性的唯一接线处。框架无关——React 绑定在 @nexus-kit/pwa-react。
+ * 执行与可观察性的唯一接线处。框架无关——React 绑定在 @nexuskits/pwa-react。
  *
  * - **检测链**（合流去重）：SW waiting 事件 + 心跳轮询（默认 15 分钟）+ 切前台探测 +
  *   手动检查；探测后嗅探 version.json 与本地指纹比对，跨版本与同版本重发都能识别。
@@ -33,7 +33,7 @@ export interface RegisterSwOptions {
 }
 export type RegisterSw = (options: RegisterSwOptions) => unknown;
 export interface PwaControllerOptions {
-    /** 本地构建指纹（构建期注入的 version/build/notesDigest，见 @nexus-kit/vite） */
+    /** 本地构建指纹（构建期注入的 version/build/notesDigest，见 @nexuskits/vite） */
     local: LocalFingerprint;
     /** `import { registerSW } from "virtual:pwa-register"` */
     registerSW: RegisterSw;

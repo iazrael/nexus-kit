@@ -153,7 +153,7 @@ export function runtimeCacheNames(
 export function cleanupScriptSource(currentNames: readonly string[], appId: string): string {
   const keep = JSON.stringify([...currentNames].sort());
   const prefix = JSON.stringify(runtimeCachePrefix(appId));
-  return `// 生成文件（@nexus-kit/vite runtime-cache cleanupScriptSource），勿手改
+  return `// 生成文件（@nexuskits/vite runtime-cache cleanupScriptSource），勿手改
 self.addEventListener("activate", (event) => {
   const KEEP = ${keep};
   event.waitUntil((async () => {

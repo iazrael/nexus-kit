@@ -4,8 +4,8 @@
  * 状态机；进度文案跟随真实阶段，不造假百分比。失败给出原因与脱困办法。
  * 「强制更新」入口由项目自己决定挂在哪（设置页、调试面板等），调 usePwaUpdate(pwa).forceUpgrade。
  */
-import type { PwaController } from "@nexus-kit/pwa";
-import { usePwaUpdate } from "@nexus-kit/pwa-react";
+import type { PwaController } from "@nexuskits/pwa";
+import { usePwaUpdate } from "@nexuskits/pwa-react";
 import { APP_VERSION } from "../build-info.ts";
 
 const STAGE_TEXT = { idle: "", downloading: "正在下载新版本，通常十几秒，请别关掉应用…", switching: "正在切换到新版本…" } as const;

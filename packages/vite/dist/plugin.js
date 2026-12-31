@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { releaseNotesDigest } from "@nexus-kit/pwa/version-check";
+import { releaseNotesDigest } from "@nexuskits/pwa/version-check";
 import { VitePWA } from "vite-plugin-pwa";
 import { bumpBuildCounter, ensureBuildCounter, readBuildCounter } from "./build-counter.js";
 import { findWipLeaks, parseChangelogHistory, UNRELEASED } from "./changelog.js";
