@@ -16,7 +16,7 @@
  * git 走真子进程（测试用临时仓库跑真 git）；进程探测与命令执行经 WorktreeEnv 注入。
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pidAlive, sleepMs } from "./worktree-procs.js";
 import { branchOfWorktreeArg, classifyLeftovers, dirOfSymlinksOnly, formatEnvWorktree, formatMergeConflictNotice, isInside, isLockStale, mergeIntoBase, parseWorktreeList, pickPort, resolvePortMap, restoreAfterFailedMerge, worktreeDirName, } from "./worktree-lib.js";
@@ -365,13 +365,55 @@ function warnMissingHooks(env, root) {
         env.log(`[worktree] ⚠ 工作树里没有 ${hooksPath}/：core.hooksPath 按工作树相对解析，钩子目录没入库，本树的提交门禁与发版锁不生效——把 ${hooksPath}/ 提交入库`);
     }
 }
+const CODEGRAPH_DB_FILES = ["codegraph.db", "codegraph.db-wal", "codegraph.db-shm"];
+function cloneFile(src, dest) {
+    if (process.platform === "darwin") {
+        try {
+            execFileSync("cp", ["-c", src, dest], { stdio: ["ignore", "pipe", "pipe"] });
+            return;
+        }
+        catch {
+            // 非 APFS 或跨卷时回落普通复制
+        }
+    }
+    copyFileSync(src, dest);
+}
+function tryCloneCodeGraph(env, layout, root) {
+    const mainCg = join(layout.mainRoot, ".codegraph");
+    if (!existsSync(join(mainCg, "codegraph.db")))
+        return false;
+    const wtCg = join(root, ".codegraph");
+    mkdirSync(wtCg, { recursive: true });
+    try {
+        for (const name of CODEGRAPH_DB_FILES) {
+            const src = join(mainCg, name);
+            if (!existsSync(src))
+                continue;
+            const dest = join(wtCg, name);
+            rmSync(dest, { force: true });
+            cloneFile(src, dest);
+        }
+        env.run("codegraph", ["sync", "-q"], root);
+        return true;
+    }
+    catch (error) {
+        for (const name of CODEGRAPH_DB_FILES)
+            rmSync(join(wtCg, name), { force: true });
+        env.log(`[worktree] CodeGraph 复用主仓索引失败，回落全量重建：${String(error).slice(0, 160)}`);
+        return false;
+    }
+}
 /**
  * CodeGraph 索引 db 不随 git 检出，工作树里只有空壳；索引要反映本树代码（含未提交改动），
- * 所以主仓库建过索引时每树独立重建，不软链共享。失败不阻断建树。
+ * 所以主仓库有 codegraph.db 时优先克隆 db 后增量 sync，缺失或失败时回落全量 init。失败不阻断建树。
  */
 function buildCodeGraph(env, layout, root) {
     if (!existsSync(join(layout.mainRoot, ".codegraph")))
         return;
+    if (tryCloneCodeGraph(env, layout, root)) {
+        env.log("[worktree] CodeGraph 已复用主仓索引并增量同步完成（改码后跑 codegraph sync 追平）");
+        return;
+    }
     try {
         env.run("codegraph", ["init", "-y"], root);
         env.log("[worktree] CodeGraph 索引已在本树建好（改码后跑 codegraph sync 追平）");

@@ -373,6 +373,31 @@ describe("worktree new", () => {
     expect(existsSync(root)).toBe(true);
     expect(h.logs.join("\n")).toMatch(/CodeGraph 索引建失败/);
   });
+
+  it("主仓库已有 codegraph.db 时只复制 db 文件并跑 codegraph sync -q，跳过 daemon 瞬态文件", () => {
+    const h = harness();
+    mkdirSync(join(h.main, ".codegraph"));
+    writeFileSync(join(h.main, ".codegraph/codegraph.db"), "sqlite-db\n");
+    writeFileSync(join(h.main, ".codegraph/daemon.pid"), "12345\n");
+    writeFileSync(join(h.main, ".codegraph/daemon.log"), "log\n");
+
+    const { root } = worktreeNew(h.env(), { branch: "cg-reuse" });
+    expect(h.runs.map((r) => r.line)).toEqual(["setup", "codegraph sync -q"]);
+    expect(readFileSync(join(root, ".codegraph/codegraph.db"), "utf8")).toBe("sqlite-db\n");
+    expect(existsSync(join(root, ".codegraph/daemon.pid"))).toBe(false);
+    expect(existsSync(join(root, ".codegraph/daemon.log"))).toBe(false);
+  });
+
+  it("复用 codegraph.db 后 sync 失败时清理残留 db 并自动回落 codegraph init -y", () => {
+    const h = harness({}, (line) => line === "codegraph sync -q");
+    mkdirSync(join(h.main, ".codegraph"));
+    writeFileSync(join(h.main, ".codegraph/codegraph.db"), "corrupt\n");
+
+    const { root } = worktreeNew(h.env(), { branch: "cg-fallback" });
+    expect(h.runs.map((r) => r.line)).toEqual(["setup", "codegraph sync -q", "codegraph init -y"]);
+    expect(existsSync(join(root, ".codegraph/codegraph.db"))).toBe(false);
+    expect(h.logs.join("\n")).toMatch(/回落全量重建/);
+  });
 });
 
 describe("worktree isolate", () => {

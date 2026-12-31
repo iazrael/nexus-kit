@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-31
+
+- 优化：`nexus-devflow worktree sync-deps post-create` 在 macOS 上改为按顶层条目 8 路并发分片执行 APFS `cp -Rc` 克隆，大仓 `node_modules` 克隆耗时减半以上。
+- 优化：`worktree new` 在主仓存在 `.codegraph/codegraph.db` 时优先克隆 db 文件并跑 `codegraph sync -q` 增量同步（跳过 `daemon.*` 瞬态文件），失败自动清理并回落全量 `codegraph init -y`。
+
 ## [0.17.1] - 2026-12-31
 
 - 修复：`nexus-devflow worktree sync-deps` 在 npm 回落安装时自动附加 `--include=dev --no-audit --no-fund --prefer-offline`，避免 `NODE_ENV=production` 环境下漏装 devDependencies 并复用本地离线缓存。

@@ -1,4 +1,9 @@
 export declare const DEPS_STAMP_FILE = ".nexus-deps-stamp.json";
+export declare const DEFAULT_CLONE_WORKERS = 8;
+/** 将顶层目录条目轮询分入最多 workers 个桶，用于并发 APFS 克隆 */
+export declare function partitionEntries(entries: readonly string[], workers: number): string[][];
+/** macOS APFS 并发分片克隆目录：顶层条目分桶并行跑 cp -Rc，单条目或单并发退回单次 cp -Rc */
+export declare function cloneDirApfs(src: string, dest: string, workers?: number): void;
 export type PackageManager = "npm" | "pnpm";
 export type SyncDepsMode = "post-create" | "post-merge";
 export interface DepsStamp {

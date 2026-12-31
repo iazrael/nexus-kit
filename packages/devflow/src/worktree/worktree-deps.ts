@@ -6,12 +6,73 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isInside } from "./worktree-lib.ts";
 import { resolveRepoLayout } from "./worktree.ts";
 
 export const DEPS_STAMP_FILE = ".nexus-deps-stamp.json";
+export const DEFAULT_CLONE_WORKERS = 8;
+const CP_BATCH_SIZE = 500;
+
+/** 将顶层目录条目轮询分入最多 workers 个桶，用于并发 APFS 克隆 */
+export function partitionEntries(entries: readonly string[], workers: number): string[][] {
+  if (entries.length === 0) return [];
+  const count = Math.max(1, Math.min(Math.floor(workers), entries.length));
+  const buckets: string[][] = Array.from({ length: count }, () => []);
+  for (let i = 0; i < entries.length; i += 1) {
+    buckets[i % count]!.push(entries[i]!);
+  }
+  return buckets;
+}
+
+const PARALLEL_CP_SCRIPT = `
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const { src, dest, buckets, batchSize } = JSON.parse(readFileSync(0, "utf8"));
+
+function runCp(items) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("cp", ["-Rc", ...items, dest], { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => { err += String(d); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error("cp -Rc exited " + String(code) + ": " + err.trim()));
+    });
+  });
+}
+
+async function runBucket(names) {
+  for (let i = 0; i < names.length; i += batchSize) {
+    const items = names.slice(i, i + batchSize).map((name) => join(src, name));
+    await runCp(items);
+  }
+}
+
+Promise.all(buckets.map(runBucket)).catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});
+`;
+
+/** macOS APFS 并发分片克隆目录：顶层条目分桶并行跑 cp -Rc，单条目或单并发退回单次 cp -Rc */
+export function cloneDirApfs(src: string, dest: string, workers: number = DEFAULT_CLONE_WORKERS): void {
+  const entries = readdirSync(src);
+  if (entries.length <= 1 || workers <= 1) {
+    execFileSync("cp", ["-Rc", src, dest], { stdio: ["ignore", "pipe", "pipe"] });
+    return;
+  }
+  mkdirSync(dest, { recursive: true });
+  const buckets = partitionEntries(entries, workers);
+  execFileSync(process.execPath, ["--input-type=module", "-e", PARALLEL_CP_SCRIPT], {
+    input: JSON.stringify({ src, dest, buckets, batchSize: CP_BATCH_SIZE }),
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+}
 
 export type PackageManager = "npm" | "pnpm";
 export type SyncDepsMode = "post-create" | "post-merge";
@@ -57,7 +118,7 @@ export function defaultSyncDepsDeps(log: (message: string) => void = (m) => cons
     arch: process.arch,
     nodeAbi: process.versions.modules,
     cloneDir: (src, dest) => {
-      execFileSync("cp", ["-Rc", src, dest], { stdio: ["ignore", "pipe", "pipe"] });
+      cloneDirApfs(src, dest);
     },
     runInstall: (cmd, args, cwd) => {
       execFileSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
