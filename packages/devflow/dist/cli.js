@@ -14,6 +14,7 @@ import { changelogGate } from "./changelog/check-changelog.js";
 import { loadChangelogConfig, loadNexusConfig, loadNexusConfigAt } from "./config/config.js";
 import { auditDocs } from "./docs/docs-audit.js";
 import { installAgentHooks, installHooks, outdatedAgentHooks, outdatedHooks } from "./hooks/hooks.js";
+import { buildChildPath } from "./worktree/worktree-lib.js";
 function git(args, cwd) {
     return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}) });
 }
@@ -52,9 +53,9 @@ const WORKTREE_USAGE = `用法：
   nexus-devflow worktree hook-create | hook-remove           （Claude Code 钩子，读 stdin JSON）
 
   new        在项目下的 .worktrees/（或 worktree.dir 配置目录）下建树：自主干新建分支、共享项软链回主仓库、登记预览端口、
-             跑 worktree.postCreate。--isolate 列出的共享项留空目录，由本树自己生成。
+             按需执行 worktree.syncDeps，再跑 worktree.postCreate（默认空）。--isolate 列出的共享项留空目录，由本树自己生成。
   merge      把分支合回主干：检查主仓与目标工作树均干净，分支须先在工作树 git rebase <主干> 并验证，这里只快进；
-             分叉即拒绝；被钩子拦下时自动还原主仓库残留；合入后在主仓库跑 worktree.postMerge，失败非零退出。
+             分叉即拒绝；被钩子拦下时自动还原主仓库残留；合入后按新配置执行 worktree.syncDeps（如开启）和 worktree.postMerge，失败非零退出。
   rm         回收：先停该树起的服务与 pm2 应用，再删目录；未提交改动或不可再生的被忽略文件拒绝回收，
              确认都不要了加 --force。分支保留。
   isolate    把共享项改为本树独立：默认复制主仓库现有内容，--empty 留空。
@@ -77,9 +78,14 @@ function noArgGate(cmd, rest) {
     }
     return undefined;
 }
-/** 子命令输出走 stderr：钩子模式下 stdout 只许输出工作树路径 */
+/** 子命令输出走 stderr：钩子模式下 stdout 只许输出工作树路径；同时把当前 nexus-devflow 所在 bin 目录前置到 PATH */
 function runToStderr(cmd, args, cwd) {
-    execFileSync(cmd, args, { cwd, stdio: ["ignore", 2, 2] });
+    const childPath = buildChildPath(process.argv[1], process.env.PATH);
+    execFileSync(cmd, args, {
+        cwd,
+        stdio: ["ignore", 2, 2],
+        env: childPath === undefined ? process.env : { ...process.env, PATH: childPath },
+    });
 }
 function readStdinJsonSafe() {
     const raw = readFileSync(0, "utf8").trim();

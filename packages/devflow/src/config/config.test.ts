@@ -55,7 +55,7 @@ describe("parseNexusConfig", () => {
     });
   });
 
-  it("工作树段缺省值：主干随部署分支、端口 4173 起步、默认主仓保护与 slug 命名、共享应用根构建计数器、建树装依赖、合入后构建", () => {
+  it("工作树段缺省值：主干随部署分支、端口 4173 起步、默认主仓保护与 slug 命名、共享应用根构建计数器、syncDeps 关闭、postCreate 默认空、合入后安装再构建", () => {
     expect(parseNexusConfig({ appRoot: "apps/web", deploy: { ...DEPLOY, branch: "trunk" } }, "/repo").worktree).toEqual({
       dir: ".worktrees",
       base: "trunk",
@@ -69,12 +69,41 @@ describe("parseNexusConfig", () => {
       share: ["apps/web/.build-number"],
       isolatable: ["apps/web/.build-number"],
       disposable: [],
-      postCreate: [["pnpm", "install", "--frozen-lockfile"]],
-      // 合入可能改了锁文件（工作树里加了依赖）：先按锁文件装依赖再构建，否则主仓库验证会找不到新依赖
+      syncDeps: null,
+      postCreate: [],
+      // 未启用 syncDeps 时保持旧默认（先按锁文件装依赖再构建）
       postMerge: [
         ["pnpm", "install", "--frozen-lockfile"],
         ["pnpm", "build"],
       ],
+    });
+    expect(parseNexusConfig({ worktree: { syncDeps: true } }, "/repo").worktree).toMatchObject({
+      syncDeps: {},
+      postCreate: [],
+      postMerge: [["pnpm", "build"]],
+    });
+    expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: true } }, "/repo").worktree).toMatchObject({
+      syncDeps: { dir: "apps/web" },
+      postCreate: [],
+      postMerge: [["pnpm", "build"]],
+    });
+    expect(parseNexusConfig({ worktree: { syncDeps: false } }, "/repo").worktree.syncDeps).toBeNull();
+    expect(
+      parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: { pm: "npm", dir: "web/" } } }, "/repo").worktree.syncDeps,
+    ).toEqual({
+      pm: "npm",
+      dir: "web",
+    });
+    expect(parseNexusConfig({ worktree: { syncDeps: { pm: "npm", dir: "." } } }, "/repo").worktree.syncDeps).toEqual({
+      pm: "npm",
+    });
+    expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: { pm: "npm", dir: "." } } }, "/repo").worktree.syncDeps).toEqual({
+      pm: "npm",
+    });
+    expect(parseNexusConfig({ appRoot: "./", worktree: { syncDeps: true } }, "/repo").worktree.syncDeps).toEqual({});
+    expect(parseNexusConfig({ appRoot: "apps/web", worktree: { syncDeps: { pm: "npm" } } }, "/repo").worktree.syncDeps).toEqual({
+      pm: "npm",
+      dir: "apps/web",
     });
     expect(parseNexusConfig({}, "/repo").worktree).toMatchObject({ dir: ".worktrees", base: "main", share: [".build-number"] });
     expect(parseNexusConfig({ worktree: { dir: null } }, "/repo").worktree.dir).toBeNull();
@@ -100,6 +129,7 @@ describe("parseNexusConfig", () => {
           devHint: "npm run dev",
           share: ["research/", ".build-number"],
           disposable: ["public/sound", "**/build/", "temp/"],
+          syncDeps: { pm: "npm" },
           postCreate: [],
           postMerge: [
             ["pnpm", "assets:refresh"],
@@ -122,6 +152,7 @@ describe("parseNexusConfig", () => {
       share: ["research", ".build-number"],
       isolatable: ["research", ".build-number"],
       disposable: ["public/sound", "**/build/", "temp/"],
+      syncDeps: { pm: "npm" },
       postCreate: [],
       postMerge: [
         ["pnpm", "assets:refresh"],
@@ -165,6 +196,16 @@ describe("parseNexusConfig", () => {
     [{ worktree: { disposable: ["a//b"] } }, /worktree\.disposable/],
     [{ worktree: { postMerge: [[]] } }, /worktree\.postMerge/],
     [{ worktree: { postCreate: ["pnpm install"] } }, /worktree\.postCreate/],
+    [{ worktree: { syncDeps: null } }, /worktree\.syncDeps/],
+    [{ worktree: { syncDeps: "yes" } }, /worktree\.syncDeps/],
+    [{ worktree: { syncDeps: [] } }, /worktree\.syncDeps/],
+    [{ worktree: { syncDeps: { pm: "yarn" } } }, /worktree\.syncDeps\.pm/],
+    [{ worktree: { syncDeps: { pm: 123 } } }, /worktree\.syncDeps\.pm/],
+    [{ worktree: { syncDeps: { dir: null } } }, /worktree\.syncDeps\.dir/],
+    [{ worktree: { syncDeps: { enabled: false } } }, /未知字段/],
+    [{ worktree: { syncDeps: { dir: "/abs" } } }, /worktree\.syncDeps\.dir/],
+    [{ worktree: { syncDeps: { dir: "../up" } } }, /worktree\.syncDeps\.dir/],
+    [{ worktree: { syncDeps: { dir: "" } } }, /worktree\.syncDeps\.dir/],
     [{ worktree: { portBase: 70000 } }, /portBase/],
     [{ worktree: { base: "-x" } }, /worktree\.base/],
     [{ worktree: { protectMain: "yes" } }, /protectMain/],

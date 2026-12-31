@@ -3,7 +3,19 @@
  * 回收前的残留分类、合入裁决与失败善后、锁残留判定。不碰文件系统；需要 git 的函数经 runGit 注入，
  * 副作用都在 worktree.ts。
  */
-import { basename, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, resolve, sep } from "node:path";
+/** 将当前 CLI 入口所在目录前置到子进程 PATH（归一化去重），确保 postCreate/postMerge 可直接调用 nexus-devflow */
+export function buildChildPath(entryScript, currentPath) {
+    if (!entryScript)
+        return currentPath;
+    const binDir = resolve(dirname(resolve(entryScript)));
+    const parts = (currentPath ?? "").split(delimiter).filter(Boolean);
+    if (parts.length === 0)
+        return binDir;
+    if (parts.some((p) => resolve(p) === binDir))
+        return parts.join(delimiter);
+    return `${binDir}${delimiter}${parts.join(delimiter)}`;
+}
 /** 根据分支名与命名策略计算工作树目录名：slug 把 / 转为 -，basename 取末段 */
 export function worktreeDirName(branch, naming = "slug") {
     const trimmed = branch.replace(/^\/+|\/+$/g, "");

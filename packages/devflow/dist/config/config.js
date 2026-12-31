@@ -136,6 +136,47 @@ function parsePorts(o) {
     }
     return out;
 }
+/** 规范化可选相对子目录：去掉尾斜杠，空串与 "." 视为仓库根返回 undefined */
+function normalizeOptionalSubDir(raw) {
+    const clean = raw.replace(/\/+$/, "");
+    return clean === "" || clean === "." ? undefined : clean;
+}
+function parseSyncDeps(o, appRoot) {
+    const v = o.syncDeps;
+    if (v === undefined || v === false)
+        return null;
+    const normalizedAppRoot = normalizeOptionalSubDir(appRoot);
+    if (v === true)
+        return normalizedAppRoot === undefined ? {} : { dir: normalizedAppRoot };
+    if (!isObj(v)) {
+        throw new Error('[nexus.config] worktree.syncDeps 必须是布尔值或对象（{ pm?: "npm" | "pnpm", dir?: string }）');
+    }
+    const allowedKeys = new Set(["pm", "dir"]);
+    for (const key of Object.keys(v)) {
+        if (!allowedKeys.has(key)) {
+            throw new Error(`[nexus.config] worktree.syncDeps 包含未知字段 ${JSON.stringify(key)}（仅支持 pm、dir）`);
+        }
+    }
+    const out = {};
+    if (v.pm !== undefined) {
+        if (v.pm !== "npm" && v.pm !== "pnpm") {
+            throw new Error('[nexus.config] worktree.syncDeps.pm 必须是 "npm" 或 "pnpm"');
+        }
+        out.pm = v.pm;
+    }
+    if (v.dir !== undefined) {
+        if (typeof v.dir !== "string" || v.dir === "" || v.dir.startsWith("/") || v.dir.split("/").includes("..")) {
+            throw new Error(`[nexus.config] worktree.syncDeps.dir 的 ${JSON.stringify(v.dir)} 必须是仓库内相对路径（不以 / 开头、不含 ..）`);
+        }
+        const clean = normalizeOptionalSubDir(v.dir);
+        if (clean !== undefined)
+            out.dir = clean;
+    }
+    else if (normalizedAppRoot !== undefined) {
+        out.dir = normalizedAppRoot;
+    }
+    return out;
+}
 function parseWorktreeConfig(raw, appRoot, defaultBase) {
     const wt = section(raw, "worktree");
     const base = str(wt, "base", "worktree", defaultBase);
@@ -159,6 +200,7 @@ function parseWorktreeConfig(raw, appRoot, defaultBase) {
         if (!share.includes(p))
             throw new Error(`[nexus.config] worktree.isolatable 的 ${p} 不在 worktree.share 里——只能隔离共享项`);
     }
+    const syncDeps = parseSyncDeps(wt, appRoot);
     return {
         dir: wt.dir === undefined ? ".worktrees" : wt.dir === null ? null : str(wt, "dir", "worktree"),
         base,
@@ -172,12 +214,15 @@ function parseWorktreeConfig(raw, appRoot, defaultBase) {
         share,
         isolatable,
         disposable: disposablePatterns(wt, "disposable", "worktree", []),
-        postCreate: commandList(wt, "postCreate", "worktree", [["pnpm", "install", "--frozen-lockfile"]], true),
-        // 合入可能改了锁文件（工作树里加了依赖）：先按锁文件装依赖，否则主仓库的验证找不到新依赖
-        postMerge: commandList(wt, "postMerge", "worktree", [
-            ["pnpm", "install", "--frozen-lockfile"],
-            ["pnpm", "build"],
-        ], true),
+        syncDeps,
+        postCreate: commandList(wt, "postCreate", "worktree", [], true),
+        // 未启用 syncDeps 时保持旧默认（先按锁文件装依赖再构建）；启用后由内置 syncDeps 负责，默认仅构建避免重复安装
+        postMerge: commandList(wt, "postMerge", "worktree", syncDeps === null
+            ? [
+                ["pnpm", "install", "--frozen-lockfile"],
+                ["pnpm", "build"],
+            ]
+            : [["pnpm", "build"]], true),
     };
 }
 export function parseNexusConfig(raw, repoRoot, env = {}) {

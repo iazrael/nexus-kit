@@ -37,6 +37,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { WorktreeConfig } from "../config/config.ts";
+import { defaultSyncDepsDeps, syncWorktreeDeps, type SyncDepsOptions, type SyncDepsResult } from "./worktree-deps.ts";
 import { pidAlive, sleepMs } from "./worktree-procs.ts";
 import {
   branchOfWorktreeArg,
@@ -81,6 +82,8 @@ export interface WorktreeEnv {
   procs: ProcessProbe;
   /** 执行命令（输出不进 stdout，钩子模式下 stdout 只许输出路径）；非零退出抛错 */
   run(cmd: string, args: readonly string[], cwd: string): void;
+  /** 可选依赖同步实现（默认调用内置 syncWorktreeDeps，日志走 env.log） */
+  syncDeps?(opts: SyncDepsOptions): SyncDepsResult;
 }
 
 const PORT_FILE = "nexus-port";
@@ -350,6 +353,17 @@ function writeWorktreeEnvFile(env: WorktreeEnv, root: string, port: number, port
   }
 }
 
+function runSyncDeps(env: WorktreeEnv, cwd: string, mode: "post-create" | "post-merge", syncCfg: WorktreeConfig["syncDeps"]): void {
+  if (syncCfg === null) return;
+  const sync = env.syncDeps ?? ((opts: SyncDepsOptions) => syncWorktreeDeps(opts, defaultSyncDepsDeps(env.log)));
+  sync({
+    cwd,
+    mode,
+    ...(syncCfg.pm === undefined ? {} : { pm: syncCfg.pm }),
+    ...(syncCfg.dir === undefined ? {} : { dir: syncCfg.dir }),
+  });
+}
+
 function createWorktree(
   env: WorktreeEnv,
   layout: Layout,
@@ -390,6 +404,7 @@ function createWorktree(
     env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），${portDesc}`);
     writeWorktreeEnvFile(env, root, port, ports);
     linkShares(env, layout, root, isolate);
+    runSyncDeps(env, root, "post-create", env.config.syncDeps);
     for (const [cmd, ...args] of env.config.postCreate) env.run(cmd!, args, root);
     warnMissingHooks(env, root);
     buildCodeGraph(env, layout, root);
@@ -646,10 +661,10 @@ export function worktreeMerge(env: WorktreeEnv, arg: string, opts: MergeOptions 
       return mode;
     }
     env.log(`[worktree] 已快进合入 ${branch}：${base} 前移，无合并节点`);
-    // 合入可能改了 postMerge（比如删掉旧脚本、换成新命令）：按合入后的配置执行，验证的才是合进来的代码
-    let postMerge: string[][];
+    // 合入可能改了 syncDeps 或 postMerge（比如删掉旧脚本、换成新命令）：按合入后的配置执行，验证的才是合进来的代码
+    let mergedConfig: WorktreeConfig;
     try {
-      postMerge = env.loadConfig(layout.mainRoot).postMerge;
+      mergedConfig = env.loadConfig(layout.mainRoot);
     } catch (error) {
       throw new Error(
         `[worktree] ✖ ${branch} 已合入 ${base}，但重新读取主仓库 nexus.config.json 失败，合入后验证没有执行：` +
@@ -657,7 +672,21 @@ export function worktreeMerge(env: WorktreeEnv, arg: string, opts: MergeOptions 
         { cause: error },
       );
     }
-    for (const [cmd, ...args] of postMerge) {
+    if (mergedConfig.syncDeps !== null) {
+      env.log("[worktree] 合入后验证：sync-deps post-merge");
+      try {
+        runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig.syncDeps);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `[worktree] ✖ ${branch} 已合入 ${base}，但主仓库依赖同步失败：${detail}——${base} 当前没通过合入后验证，` +
+            "必须继续排查修复（修复同样走工作树合回），不得当成功收工。" +
+            "若是锁文件安装失败，通常是 package.json 与锁文件没一起提交：回工作树检查两者是否同步",
+          { cause: error },
+        );
+      }
+    }
+    for (const [cmd, ...args] of mergedConfig.postMerge) {
       const line = [cmd, ...args].join(" ");
       env.log(`[worktree] 合入后验证：${line}`);
       try {

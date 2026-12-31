@@ -1,4 +1,5 @@
 import type { WorktreeConfig } from "../config/config.ts";
+import { type SyncDepsOptions, type SyncDepsResult } from "./worktree-deps.ts";
 import { type WorktreeEntry } from "./worktree-lib.ts";
 /** 本机进程探测与处置（生产实现见 worktree-procs.ts） */
 export interface ProcessProbe {
@@ -25,6 +26,8 @@ export interface WorktreeEnv {
     procs: ProcessProbe;
     /** 执行命令（输出不进 stdout，钩子模式下 stdout 只许输出路径）；非零退出抛错 */
     run(cmd: string, args: readonly string[], cwd: string): void;
+    /** 可选依赖同步实现（默认调用内置 syncWorktreeDeps，日志走 env.log） */
+    syncDeps?(opts: SyncDepsOptions): SyncDepsResult;
 }
 /** 判定锁残留时看到的样子：锁目录 mtime 与锁内 pid 文件内容 */
 export interface LockSnapshot {

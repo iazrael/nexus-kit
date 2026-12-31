@@ -1,4 +1,5 @@
 import type { TaskConfig } from "../task/types.ts";
+import type { PackageManager } from "../worktree/worktree-deps.ts";
 import { type DirNaming } from "../worktree/worktree-lib.ts";
 export interface DeployConfig {
     /** ssh 目标，如 root@1.2.3.4 */
@@ -19,6 +20,12 @@ export interface DeployConfig {
     gzipRequired: string[];
     /** 公网边缘 TTL 探针：不带哈希、每版都在的常驻文件 */
     edgeTtlProbes: string[];
+}
+export interface WorktreeSyncDepsConfig {
+    /** 显式指定包管理器；省略时按目标目录 lockfile 自动探测 */
+    pm?: PackageManager;
+    /** 同步目标子目录（相对仓库根）；省略时默认为 appRoot（"." 时为仓库根） */
+    dir?: string;
 }
 export interface WorktreeConfig {
     /** 工作树父目录（相对主仓库根）；未配置默认 ".worktrees"；null = 主仓库同级的「<仓库目录名>-worktrees」 */
@@ -44,6 +51,8 @@ export interface WorktreeConfig {
     isolatable: string[];
     /** 回收时视为可再生的额外被忽略路径（.gitignore 风格规则，双星跨段、尾斜杠只认目录；不支持取反） */
     disposable: string[];
+    /** 内置依赖自动同步（null 表示关闭）；开启时建树走 APFS 克隆/回落安装，合入后按锁文件指纹按需安装 */
+    syncDeps: WorktreeSyncDepsConfig | null;
     /** 建树后在新工作树里依次执行的命令（argv 数组） */
     postCreate: string[][];
     /** 合入后在主仓库依次执行的命令；失败即非零退出 */

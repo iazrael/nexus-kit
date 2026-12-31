@@ -322,6 +322,34 @@ describe("worktree new", () => {
     expect(git(h.main, "branch", "--list", "broken")).toBe("");
   });
 
+  it("启用 syncDeps 时在 postCreate 之前内置同步依赖，失败同样回滚", () => {
+    const events: string[] = [];
+    const h = harness({ syncDeps: { pm: "npm", dir: "apps/web" }, postCreate: [["setup"]] });
+    const envWithSync: WorktreeEnv = {
+      ...h.env(),
+      run: (cmd, args, at) => {
+        events.push(`run:${[cmd, ...args].join(" ")}@${at}`);
+        h.runs.push({ line: [cmd, ...args].join(" "), cwd: at });
+      },
+      syncDeps: (opts) => {
+        events.push(`sync:${opts.mode}:${opts.pm}:${opts.dir}@${opts.cwd}`);
+        return { action: "cloned", pm: "npm", targetDir: opts.cwd };
+      },
+    };
+    const { root } = worktreeNew(envWithSync, { branch: "sync-ok" });
+    expect(events).toEqual([`sync:post-create:npm:apps/web@${root}`, `run:setup@${root}`]);
+
+    const failingEnv: WorktreeEnv = {
+      ...h.env(),
+      syncDeps: () => {
+        throw new Error("clone failed");
+      },
+    };
+    expect(() => worktreeNew(failingEnv, { branch: "sync-fail" })).toThrow(/clone failed/);
+    expect(existsSync(join(h.wtDir, "sync-fail"))).toBe(false);
+    expect(git(h.main, "branch", "--list", "sync-fail")).toBe("");
+  });
+
   it("共享项被 git 跟踪（工作树里已检出）时报错回滚，不覆盖", () => {
     const h = harness({ share: ["a.txt"] });
     writeFileSync(join(h.main, "a.txt"), "a\n");
@@ -505,6 +533,60 @@ describe("worktree merge", () => {
     worktreeMerge(h.env(), "cfg");
     expect(h.runs.at(-1)).toEqual({ line: "verify-new", cwd: h.main });
     expect(h.runs.map((r) => r.line)).not.toContain("verify");
+  });
+
+  it("合入后按新配置启用 syncDeps：先同步依赖再跑 postMerge，同步失败保留合入并跳过后续验证", () => {
+    const events: string[] = [];
+    const h = harness();
+    const { root } = worktreeNew(h.env(), { branch: "sync-merge" });
+    writeFileSync(join(root, "nexus.config.json"), JSON.stringify({ worktree: { syncDeps: { pm: "npm" }, postMerge: [["verify-new"]] } }));
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "启用合入后同步依赖");
+    const envWithSync: WorktreeEnv = {
+      ...h.env(),
+      run: (cmd, args, at) => {
+        events.push(`run:${[cmd, ...args].join(" ")}@${at}`);
+        h.runs.push({ line: [cmd, ...args].join(" "), cwd: at });
+      },
+      syncDeps: (opts) => {
+        events.push(`sync:${opts.mode}:${opts.pm ?? "auto"}@${opts.cwd}`);
+        return { action: "skipped", pm: "npm", targetDir: opts.cwd };
+      },
+    };
+    worktreeMerge(envWithSync, "sync-merge");
+    expect(events).toEqual([`sync:post-merge:npm@${h.main}`, `run:verify-new@${h.main}`]);
+
+    const { root: failRoot } = worktreeNew(h.env(), { branch: "sync-merge-fail" });
+    commitIn(failRoot, "dep-change");
+    const failEnv: WorktreeEnv = {
+      ...h.env(),
+      syncDeps: () => {
+        throw new Error("lock mismatch");
+      },
+    };
+    h.runs.length = 0;
+    expect(() => worktreeMerge(failEnv, "sync-merge-fail")).toThrow(/已合入 main.*依赖同步失败：lock mismatch.*package\.json 与锁文件/s);
+    expect(h.runs).toEqual([]);
+    expect(git(h.main, "rev-parse", "main")).toBe(git(h.main, "rev-parse", "sync-merge-fail"));
+
+    // 合入前开启 syncDeps、合入的新配置关闭时应跳过同步
+    const hOff = harness({ syncDeps: { pm: "npm" } });
+    let syncCalled = false;
+    const offEnv: WorktreeEnv = {
+      ...hOff.env(),
+      syncDeps: () => {
+        syncCalled = true;
+        return { action: "skipped", pm: "npm", targetDir: hOff.main };
+      },
+    };
+    const { root: offRoot } = worktreeNew(offEnv, { branch: "sync-merge-off" });
+    syncCalled = false;
+    writeFileSync(join(offRoot, "nexus.config.json"), JSON.stringify({ worktree: { syncDeps: false, postMerge: [["verify-off"]] } }));
+    git(offRoot, "add", "-A");
+    git(offRoot, "commit", "-q", "-m", "关闭合入后同步依赖");
+    worktreeMerge(offEnv, "sync-merge-off");
+    expect(syncCalled).toBe(false);
+    expect(hOff.runs.at(-1)).toEqual({ line: "verify-off", cwd: hOff.main });
   });
 
   it("合入后重读配置失败：报已合入且读配置失败，不回退旧命令", () => {

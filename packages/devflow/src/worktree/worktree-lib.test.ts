@@ -3,9 +3,11 @@
  * 回收残留分类、锁残留判定、并发合入提示。合入裁决用真 git 验收，见 worktree.test.ts。
  */
 import type { Dirent } from "node:fs";
+import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   branchOfWorktreeArg,
+  buildChildPath,
   classifyLeftovers,
   compileDisposablePattern,
   dirOfSymlinksOnly,
@@ -20,6 +22,22 @@ import {
   resolvePortMap,
   worktreeDirName,
 } from "./worktree-lib.ts";
+
+describe("buildChildPath", () => {
+  it("将入口脚本所在目录前置到 PATH、去重并兼容空 PATH / 无入口", () => {
+    expect(buildChildPath(undefined, "/usr/bin")).toBe("/usr/bin");
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", undefined)).toBe("/repo/node_modules/.bin");
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", "")).toBe("/repo/node_modules/.bin");
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", "/usr/bin")).toBe(`/repo/node_modules/.bin${delimiter}/usr/bin`);
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", `/usr/bin${delimiter}/repo/node_modules/.bin`)).toBe(
+      `/usr/bin${delimiter}/repo/node_modules/.bin`,
+    );
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", `/usr/bin${delimiter}/repo/node_modules/.bin/`)).toBe(
+      `/usr/bin${delimiter}/repo/node_modules/.bin/`,
+    );
+    expect(buildChildPath("/repo/node_modules/.bin/nexus-devflow", delimiter)).toBe("/repo/node_modules/.bin");
+  });
+});
 
 describe("branchOfWorktreeArg", () => {
   const list = parseWorktreeList(

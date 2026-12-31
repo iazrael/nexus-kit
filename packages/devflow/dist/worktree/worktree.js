@@ -18,6 +18,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { defaultSyncDepsDeps, syncWorktreeDeps } from "./worktree-deps.js";
 import { pidAlive, sleepMs } from "./worktree-procs.js";
 import { branchOfWorktreeArg, classifyLeftovers, dirOfSymlinksOnly, formatEnvWorktree, formatMergeConflictNotice, isInside, isLockStale, mergeIntoBase, parseWorktreeList, pickPort, resolvePortMap, restoreAfterFailedMerge, worktreeDirName, } from "./worktree-lib.js";
 const PORT_FILE = "nexus-port";
@@ -264,6 +265,17 @@ function writeWorktreeEnvFile(env, root, port, ports) {
         env.log(`[worktree] ⚠ ${env.config.envFile} 未被 .gitignore 忽略，会让工作树出现未跟踪文件——把 ${env.config.envFile} 加入 .gitignore`);
     }
 }
+function runSyncDeps(env, cwd, mode, syncCfg) {
+    if (syncCfg === null)
+        return;
+    const sync = env.syncDeps ?? ((opts) => syncWorktreeDeps(opts, defaultSyncDepsDeps(env.log)));
+    sync({
+        cwd,
+        mode,
+        ...(syncCfg.pm === undefined ? {} : { pm: syncCfg.pm }),
+        ...(syncCfg.dir === undefined ? {} : { dir: syncCfg.dir }),
+    });
+}
 function createWorktree(env, layout, root, branch, from, isolate) {
     const existed = branchExists(layout.mainRoot, branch);
     let added = false;
@@ -301,6 +313,7 @@ function createWorktree(env, layout, root, branch, from, isolate) {
         env.log(`[worktree] 已创建 ${root}（${existed ? "检出既有分支" : `自 ${from} 新建`} ${branch}），${portDesc}`);
         writeWorktreeEnvFile(env, root, port, ports);
         linkShares(env, layout, root, isolate);
+        runSyncDeps(env, root, "post-create", env.config.syncDeps);
         for (const [cmd, ...args] of env.config.postCreate)
             env.run(cmd, args, root);
         warnMissingHooks(env, root);
@@ -561,16 +574,28 @@ export function worktreeMerge(env, arg, opts = {}) {
             return mode;
         }
         env.log(`[worktree] 已快进合入 ${branch}：${base} 前移，无合并节点`);
-        // 合入可能改了 postMerge（比如删掉旧脚本、换成新命令）：按合入后的配置执行，验证的才是合进来的代码
-        let postMerge;
+        // 合入可能改了 syncDeps 或 postMerge（比如删掉旧脚本、换成新命令）：按合入后的配置执行，验证的才是合进来的代码
+        let mergedConfig;
         try {
-            postMerge = env.loadConfig(layout.mainRoot).postMerge;
+            mergedConfig = env.loadConfig(layout.mainRoot);
         }
         catch (error) {
             throw new Error(`[worktree] ✖ ${branch} 已合入 ${base}，但重新读取主仓库 nexus.config.json 失败，合入后验证没有执行：` +
                 `${error instanceof Error ? error.message : String(error)}——修好配置（修复同样走工作树合回）后在主仓库手动跑合入后命令`, { cause: error });
         }
-        for (const [cmd, ...args] of postMerge) {
+        if (mergedConfig.syncDeps !== null) {
+            env.log("[worktree] 合入后验证：sync-deps post-merge");
+            try {
+                runSyncDeps(env, layout.mainRoot, "post-merge", mergedConfig.syncDeps);
+            }
+            catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                throw new Error(`[worktree] ✖ ${branch} 已合入 ${base}，但主仓库依赖同步失败：${detail}——${base} 当前没通过合入后验证，` +
+                    "必须继续排查修复（修复同样走工作树合回），不得当成功收工。" +
+                    "若是锁文件安装失败，通常是 package.json 与锁文件没一起提交：回工作树检查两者是否同步", { cause: error });
+            }
+        }
+        for (const [cmd, ...args] of mergedConfig.postMerge) {
             const line = [cmd, ...args].join(" ");
             env.log(`[worktree] 合入后验证：${line}`);
             try {
