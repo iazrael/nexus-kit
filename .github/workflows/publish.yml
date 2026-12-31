@@ -1,0 +1,115 @@
+name: Publish npm packages
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify tag matches package versions
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const tag = process.env.TAG_NAME ?? "";
+            const expected = tag.replace(/^v/, "");
+            if (!/^\d+\.\d+\.\d+$/.test(expected)) {
+              console.error(`Invalid release tag: ${tag} (expected vX.Y.Z)`);
+              process.exit(1);
+            }
+            const files = [
+              "package.json",
+              "packages/pwa/package.json",
+              "packages/runtime/package.json",
+              "packages/pwa-react/package.json",
+              "packages/vite/package.json",
+              "packages/devflow/package.json",
+            ];
+            for (const f of files) {
+              const { version } = JSON.parse(readFileSync(f, "utf8"));
+              if (version !== expected) {
+                console.error(`Version mismatch in ${f}: expected ${expected}, got ${version}`);
+                process.exit(1);
+              }
+            }
+            console.log(`All package versions match tag ${tag}`);
+          '
+
+      - name: Run quality gate
+        run: pnpm check
+
+      - name: Verify NPM_TOKEN is configured
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "Missing GitHub Actions secret NPM_TOKEN" >&2
+            exit 1
+          fi
+
+      # 逐包幂等发布：npm 上已存在同名同版本就跳过，缺哪个发哪个。
+      # 以后若改为按包独立版本号，只升变更包的 version 即可，本 workflow 无需改动。
+      - name: Publish unpublished packages to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { readFileSync } from "node:fs";
+            const dirs = ["pwa", "runtime", "pwa-react", "vite", "devflow"];
+            for (const dir of dirs) {
+              const { name, version } = JSON.parse(readFileSync(`packages/${dir}/package.json`, "utf8"));
+              const spec = `${name}@${version}`;
+              let published = false;
+              try {
+                const out = execFileSync("npm", ["view", spec, "version"], {
+                  encoding: "utf8",
+                  stdio: ["ignore", "pipe", "pipe"],
+                }).trim();
+                published = out === version;
+              } catch (err) {
+                const stderr = String(err?.stderr ?? "");
+                const stdout = String(err?.stdout ?? "");
+                if (!/E404|404 Not Found/i.test(stderr + stdout)) {
+                  console.error(`Failed to check ${spec} on npm:\n${stderr || err}`);
+                  process.exit(1);
+                }
+              }
+              if (published) {
+                console.log(`[skip] ${spec} already published on npm`);
+                continue;
+              }
+              console.log(`[publish] ${spec}`);
+              execFileSync("pnpm", ["publish", "--filter", name, "--access", "public", "--no-git-checks"], {
+                stdio: "inherit",
+              });
+            }
+          '
